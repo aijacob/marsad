@@ -17,7 +17,7 @@
   <img alt="Node 22" src="https://img.shields.io/badge/Node-22-1be8ac?style=flat-square&labelColor=0c132d&logo=nodedotjs&logoColor=white">
   <img alt="Docker" src="https://img.shields.io/badge/Docker-distroless-1be8ac?style=flat-square&labelColor=0c132d&logo=docker&logoColor=white">
   <img alt="Tests" src="https://img.shields.io/badge/tests-220%20passing-1be8ac?style=flat-square&labelColor=0c132d&logo=vitest&logoColor=white">
-  <img alt="English and Arabic" src="https://img.shields.io/badge/English%20%C2%B7%20%D8%A7%D9%84%D8%B9%D8%B1%D8%A8%D9%8A%D8%A9-1be8ac?style=flat-square&labelColor=0c132d">
+  <img alt="English and Arabic" src="https://img.shields.io/badge/languages-English%20%C2%B7%20Arabic-1be8ac?style=flat-square&labelColor=0c132d">
 </p>
 
 <p align="center">

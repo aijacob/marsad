@@ -1,0 +1,52 @@
+{
+  "id": "/",
+  "name": "Marsad",
+  "short_name": "Marsad",
+  "description": "A live, checked map of earthquakes, tsunami warnings, storms, fires, disaster alerts, ships, aircraft and satellites.",
+  "lang": "en",
+  "dir": "auto",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0c132d",
+  "theme_color": "#0c132d",
+  "categories": [
+    "news",
+    "weather",
+    "utilities"
+  ],
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ],
+  "translations": {
+    "ar": {
+      "name": "مرصد",
+      "short_name": "مرصد",
+      "description": "خريطة حية وموثقة للزلازل وتحذيرات تسونامي والعواصف والحرائق والسفن والطائرات والأقمار الصناعية."
+    }
+  }
+}

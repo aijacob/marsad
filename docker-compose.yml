@@ -1,0 +1,76 @@
+# Marsad, locked down.
+#
+#   docker compose up -d                  # Marsad alone, on 127.0.0.1:3000
+#   DOMAIN=marsad.example.com docker compose --profile https up -d
+#                                         # with Caddy in front: automatic HTTPS
+#
+services:
+  marsad:
+    build: .
+    image: ghcr.io/aijacob/marsad:latest
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+      PUSH_STORE_FILE: /app/data/push-subscriptions.bin
+      AUDIT_LOG_FILE: /app/data/audit.log
+      SERVER_KEY_FILE: /app/data/server.key
+      # To keep MARSAD_SECRET out of the environment, put it in a file and
+      # uncomment the two "secrets" blocks below.
+      # MARSAD_SECRET_FILE: /run/secrets/marsad_secret
+    # secrets: [marsad_secret]
+    # Only reachable from this machine unless you put a proxy in front.
+    ports:
+      - "127.0.0.1:3000:3000"
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777,noexec,nosuid,nodev
+    # The only writable place: the encrypted push subscriber list and audit log.
+    volumes:
+      - marsad-data:/app/data
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 128
+    mem_limit: 512m
+    cpus: "1.0"
+    ulimits:
+      nofile: { soft: 4096, hard: 4096 }
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+  caddy:
+    profiles: [https]
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on: [marsad]
+    environment:
+      DOMAIN: ${DOMAIN:?set DOMAIN to your host name}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m
+
+# secrets:
+#   marsad_secret:
+#     file: ./deploy/secrets/marsad_secret   # openssl rand -base64 48 > deploy/secrets/marsad_secret
+
+volumes:
+  marsad-data:
+  caddy-data:
+  caddy-config:

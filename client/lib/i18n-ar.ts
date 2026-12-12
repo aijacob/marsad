@@ -731,7 +731,7 @@ export const AR: Record<string, string> = {
   'Live satellite': 'الأقمار الصناعية مباشرة',
   'Five weather satellites, pictures from the last hour or so': 'خمسة أقمار طقس، صور من الساعة الأخيرة تقريبًا',
   'Road cameras': 'كاميرات الطرق',
-  'Europe, the Americas, Asia and New Zealand; live video in California and Delaware': 'أوروبا والأمريكتان وآسيا ونيوزيلندا؛ بث مباشر في كاليفورنيا وديلاوير',
+  'Europe, the Americas, Asia, Australia and New Zealand; live video in California, Delaware and Maryland': 'أوروبا والأمريكتان وآسيا وأستراليا ونيوزيلندا؛ بث مباشر في كاليفورنيا وديلاوير وماريلاند',
   'The live video is not available right now.': 'البث المباشر غير متاح الآن.',
   'Wait for the live video to start, then try again.': 'انتظر حتى يبدأ البث المباشر، ثم حاول مجددًا.',
   'Highway camera, {region}': 'كاميرا طريق سريع، {region}',

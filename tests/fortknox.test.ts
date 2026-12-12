@@ -251,3 +251,19 @@ describe('audit hooks in the app', () => {
     expect(JSON.stringify([counted, recorded])).not.toMatch(/\d+\.\d+\.\d+\.\d+/);
   });
 });
+
+describe('camera keys and ffmpeg settings', () => {
+  const read = () => {
+    throw new Error('no files here');
+  };
+  it('takes an absolute ffmpeg path and well-formed keys, and refuses anything else', () => {
+    const c = loadConfig({ FFMPEG_PATH: '/usr/bin/ffmpeg', ONTARIO511_KEY: 'a1b2c3d4e5f6a7b8c9d0', QLDTRAFFIC_KEY: '3e83add325cbb69ac4d8e5bf433d770b' }, read);
+    expect(c.FFMPEG_PATH).toBe('/usr/bin/ffmpeg');
+    expect(c.ONTARIO511_KEY).toBe('a1b2c3d4e5f6a7b8c9d0');
+    expect(() => loadConfig({ FFMPEG_PATH: 'ffmpeg' }, read)).toThrow();
+    expect(() => loadConfig({ FFMPEG_PATH: '/usr/../bin/sh' }, read)).toThrow();
+    expect(() => loadConfig({ FFMPEG_PATH: '/usr/bin/ffmpeg; rm -rf /' }, read)).toThrow();
+    expect(() => loadConfig({ ALBERTA511_KEY: 'short' }, read)).toThrow();
+    expect(() => loadConfig({ IDAHO511_KEY: 'has spaces in it but long enough' }, read)).toThrow();
+  });
+});

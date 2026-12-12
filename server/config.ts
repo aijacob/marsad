@@ -72,6 +72,20 @@ const schema = z.object({
   // Webcams worldwide, including the Middle East, from the Windy Webcams API.
   // Free key from https://api.windy.com/keys. Leave empty to keep them off.
   WINDY_WEBCAMS_KEY: z.string().regex(/^[A-Za-z0-9_-]{16,128}$/, 'should be the key from api.windy.com/keys').optional(),
+  // Road cameras from the 511 services of Ontario, Alberta, Alaska and Idaho.
+  // Each needs its own free developer key (sign in on the service, then
+  // Developers, API Documentation). Leave one empty to skip that service.
+  ONTARIO511_KEY: z.string().regex(/^[A-Za-z0-9_-]{16,128}$/, 'should be the developer key from 511on.ca').optional(),
+  ALBERTA511_KEY: z.string().regex(/^[A-Za-z0-9_-]{16,128}$/, 'should be the developer key from 511.alberta.ca').optional(),
+  ALASKA511_KEY: z.string().regex(/^[A-Za-z0-9_-]{16,128}$/, 'should be the developer key from 511.alaska.gov').optional(),
+  IDAHO511_KEY: z.string().regex(/^[A-Za-z0-9_-]{16,128}$/, 'should be the developer key from 511.idaho.gov').optional(),
+  // Queensland road cameras from QLDTraffic (TMR). Ask TMR for a key by
+  // emailing QLDTraffic@tmr.qld.gov.au with your organisation, contact,
+  // email and application name.
+  QLDTRAFFIC_KEY: z.string().regex(/^[A-Za-z0-9_-]{16,128}$/, 'should be the QLDTraffic API key from TMR').optional(),
+  // Path to an ffmpeg binary (with libx264). With it, live video that
+  // browsers cannot decode (some Maryland cameras) is re-encoded on the fly.
+  FFMPEG_PATH: z.string().regex(/^\/[A-Za-z0-9_./-]{1,200}$/, 'should be an absolute path to ffmpeg').refine((v) => !v.includes('..'), 'should not contain ..').optional(),
   BARENTSWATCH_CLIENT_ID: z.string().regex(/^[^\s:]{3,200}$/, 'looks wrong').optional(),
   BARENTSWATCH_CLIENT_SECRET: z.string().regex(/^\S{8,200}$/, 'looks wrong').optional(),
   // Push alerts. Generate a key pair once with `node dist/server/vapid.js`
@@ -104,7 +118,7 @@ const schema = z.object({
 
 // Secrets can come from files (Docker and Kubernetes secrets) rather than
 // the environment, which leaks into process listings and crash dumps.
-const FROM_FILE = ['MARSAD_SECRET', 'PUSH_VAPID_PRIVATE_KEY', 'TFL_APP_KEY', 'WINDY_WEBCAMS_KEY', 'BARENTSWATCH_CLIENT_ID', 'BARENTSWATCH_CLIENT_SECRET'] as const;
+const FROM_FILE = ['MARSAD_SECRET', 'PUSH_VAPID_PRIVATE_KEY', 'TFL_APP_KEY', 'WINDY_WEBCAMS_KEY', 'ONTARIO511_KEY', 'ALBERTA511_KEY', 'ALASKA511_KEY', 'IDAHO511_KEY', 'QLDTRAFFIC_KEY', 'BARENTSWATCH_CLIENT_ID', 'BARENTSWATCH_CLIENT_SECRET'] as const;
 
 function withSecretFiles(env: NodeJS.ProcessEnv, read: (f: string) => string): NodeJS.ProcessEnv {
   const out = { ...env };

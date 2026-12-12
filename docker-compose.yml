@@ -21,6 +21,10 @@ services:
       # To keep MARSAD_SECRET out of the environment, put it in a file and
       # uncomment the two "secrets" blocks below.
       # MARSAD_SECRET_FILE: /run/secrets/marsad_secret
+      # To re-encode live video browsers cannot play (some Maryland cameras),
+      # put a static ffmpeg build with libx264 at ./deploy/ffmpeg/ffmpeg and
+      # uncomment this line and the matching volume below.
+      # FFMPEG_PATH: /opt/ffmpeg/ffmpeg
     # secrets: [marsad_secret]
     # Only reachable from this machine unless you put a proxy in front.
     ports:
@@ -31,6 +35,7 @@ services:
     # The only writable place: the encrypted push subscriber list and audit log.
     volumes:
       - marsad-data:/app/data
+      # - ./deploy/ffmpeg:/opt/ffmpeg:ro
     cap_drop: [ALL]
     security_opt:
       - no-new-privileges:true

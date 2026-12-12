@@ -11,3 +11,4 @@ client/public/models/
 data/
 *.key
 deploy/secrets/
+deploy/ffmpeg/

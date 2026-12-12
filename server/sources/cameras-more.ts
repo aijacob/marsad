@@ -18,6 +18,11 @@ import { checkUrl, located, type CameraRecord, type Provider } from './camera-ki
 //   Austin          City of Austin Transportation (public domain)
 //   Calgary         City of Calgary (Open Government Licence – City of Calgary)
 //   Seattle         Seattle Department of Transportation (City of Seattle open data)
+//   Oregon          ODOT TripCheck
+//   Maryland        MDOT SHA CHART, live video only
+//   Ontario, Alberta, Alaska, Idaho
+//                   their 511 services' developer APIs, each with the operator's
+//                   own free key (pictures are public; the camera list needs the key)
 //
 // The same rules as the first set: every image and stream address is checked
 // against one exact host and path shape when the catalogue loads, and the
@@ -778,7 +783,292 @@ const seattle: Provider = {
   load: async () => parseSeattle(await fetchJson('https://web.seattle.gov/Travelers/api/Map/Data?zoomId=13&type=2', { maxBytes: 2 * 1024 * 1024, timeoutMs: 20_000 })),
 };
 
-export const MORE_PROVIDERS: Provider[] = [spain, nyc, washington, iowa, iceland, toronto, newZealand, delaware, lithuania, austin, calgary, seattle];
+// --- Oregon --------------------------------------------------------------------
+// ODOT's TripCheck camera inventory. Some picture names have spaces or "@" in
+// them, so each name is checked against a narrow set of characters first and
+// then encoded into the address.
+
+const OrCam = z.object({
+  attributes: z.object({
+    publishedImageId: z.number().int(),
+    filename: z.string(),
+    latitude: z.number(),
+    longitude: z.number(),
+    route: z.string().nullable().optional(),
+    title: z.string(),
+  }),
+});
+
+const OR_FILE = /^[A-Za-z0-9 _.()@&,'+-]{1,120}\.(jpg|jpeg)$/i;
+
+export function validOrImage(v: string) {
+  return checkUrl(v, 'tripcheck.com', /^\/RoadCams\/cams\/[A-Za-z0-9_.()%@&,'+-]{1,400}\.(jpg|jpeg)$/i);
+}
+
+export function parseOregon(raw: unknown) {
+  const list = (raw as { features?: unknown })?.features;
+  if (!Array.isArray(list)) throw new UpstreamError('unexpected catalogue shape', 'parse');
+  const items: CameraRecord[] = [];
+  let rejected = 0;
+  const seen = new Set<number>();
+  for (const r of capped(list, 3_000)) {
+    const p = OrCam.safeParse(r);
+    if (!p.success) {
+      rejected += 1;
+      continue;
+    }
+    const c = p.data.attributes;
+    const file = c.filename.trim();
+    const imageUrl = OR_FILE.test(file) && !file.includes('..') ? validOrImage(`https://tripcheck.com/RoadCams/cams/${encodeURIComponent(file)}`) : undefined;
+    const name = cleanText(c.title, 100);
+    if (seen.has(c.publishedImageId) || c.publishedImageId < 0 || c.publishedImageId > 99_999 || !imageUrl || !name || !located(c.latitude, c.longitude)) {
+      rejected += 1;
+      continue;
+    }
+    seen.add(c.publishedImageId);
+    const route = cleanText((c.route ?? '').trim(), 20);
+    items.push({ id: `or-${c.publishedImageId}`, name, lat: c.latitude, lon: c.longitude, region: route ? `${route}, Oregon` : 'Oregon', publisher: 'ODOT TripCheck', imageUrl, every: 300 });
+  }
+  return { items, rejected };
+}
+
+const oregon: Provider = {
+  key: 'or',
+  publisher: 'ODOT TripCheck',
+  ttl: 6 * 3600_000,
+  // The inventory is JSON served as JavaScript; it is only ever parsed as JSON, never run.
+  load: async () => parseOregon(await fetchJson('https://tripcheck.com/Scripts/map/data/cctvinventory.js', { maxBytes: 2 * 1024 * 1024, timeoutMs: 20_000, accept: ['application/javascript', 'application/json'] })),
+};
+
+// --- Maryland ------------------------------------------------------------------
+// MDOT State Highway Administration's CHART public data feed: live video only,
+// Wowza HLS on a few numbered stream hosts, relayed like Caltrans and DelDOT.
+
+export const MD_STREAM_HOSTS = ['strmr1', 'strmr2', 'strmr3', 'strmr4', 'strmr5', 'strmr6', 'strmr7', 'strmr8', 'strmr9', 'strmr10', 'strmr11', 'strmr12'].map((h) => `${h}.sha.maryland.gov`);
+
+const MdCam = z.object({
+  id: z.string(),
+  name: z.string(),
+  description: z.string().nullable().optional(),
+  cctvIp: z.string(),
+  lat: z.number(),
+  lon: z.number(),
+  commMode: z.string().nullable().optional(),
+  opStatus: z.string().nullable().optional(),
+  cameraCategories: z.array(z.string()).max(10).nullable().optional(),
+});
+
+export function validMdStream(v: string) {
+  let host: string;
+  try {
+    host = new URL(v).hostname;
+  } catch {
+    return undefined;
+  }
+  return MD_STREAM_HOSTS.includes(host) ? checkUrl(v, host, /^\/rtplive\/[0-9a-f]{32}\/playlist\.m3u8$/) : undefined;
+}
+
+/** CHART names many cameras by a code ("710002"); its description is the place. */
+function mdName(name: string, description?: string | null): string {
+  const code = /^[A-Z0-9-]{2,12}$/.test(name.trim());
+  const text = (code && description ? description : name).replace(/\s*\((?:CAM|C)\s*[0-9A-Z-]{1,8}\)\s*$/i, '').trim();
+  // Only names written all in capitals are re-cased; road codes stay in capitals.
+  if (text !== text.toUpperCase()) return text;
+  return roadName(text)
+    .replace(/\b(Md|Mp|Ex|Rwis|Etl|Gwb|Bw|Icc)\b/g, (w) => w.toUpperCase())
+    .replace(/(?<=\s)(At|Of|On|And|To)(?=\s)/g, (w) => w.toLowerCase());
+}
+
+export function parseMaryland(raw: unknown) {
+  if (!Array.isArray(raw)) throw new UpstreamError('unexpected catalogue shape', 'parse');
+  const items: CameraRecord[] = [];
+  let rejected = 0;
+  const seen = new Set<string>();
+  for (const r of capped(raw, 2_000)) {
+    const p = MdCam.safeParse(r);
+    if (!p.success) {
+      rejected += 1;
+      continue;
+    }
+    const c = p.data;
+    if (c.commMode && c.commMode !== 'ONLINE') continue;
+    if (c.opStatus === 'COMM_FAILURE') continue;
+    const id = /^[0-9a-f]{32}$/.test(c.id) ? c.id : undefined;
+    const streamUrl = id ? validMdStream(`https://${c.cctvIp}/rtplive/${id}/playlist.m3u8`) : undefined;
+    const name = cleanText(mdName(c.name, c.description), 100);
+    if (!id || seen.has(id) || !streamUrl || !name || !located(c.lat, c.lon)) {
+      rejected += 1;
+      continue;
+    }
+    seen.add(id);
+    const area = cleanText(c.cameraCategories?.[0] ?? '', 30);
+    items.push({ id: `md-${id}`, name, lat: c.lat, lon: c.lon, region: area ? `${area}, Maryland` : 'Maryland', publisher: 'MDOT SHA CHART', streamUrl, live: true, videoOnly: true, reencode: true });
+  }
+  return { items, rejected };
+}
+
+const maryland: Provider = {
+  key: 'md',
+  publisher: 'MDOT SHA CHART',
+  ttl: 6 * 3600_000,
+  load: async () => parseMaryland(await fetchJson('https://chart.maryland.gov/DataFeeds/GetCamerasJson', { maxBytes: 2 * 1024 * 1024, timeoutMs: 20_000 })),
+};
+
+// --- Ontario, Alberta, Alaska and Idaho -----------------------------------------
+// The same developer API on each 511 service. The camera list needs the
+// operator's own free key (10 calls a minute; Marsad asks every six hours);
+// the pictures are public, one per camera view, at /map/Cctv/<view id>.
+
+export interface CameraKeys {
+  ontario?: string;
+  alberta?: string;
+  alaska?: string;
+  idaho?: string;
+  queensland?: string;
+}
+let keys: CameraKeys = {};
+/** Set from the configuration at start-up. */
+export function setCameraKeys(k: CameraKeys): void {
+  keys = { ...k };
+}
+
+const Ibi = z.object({
+  Id: z.number().int(),
+  Roadway: z.string().nullable().optional(),
+  Latitude: z.number(),
+  Longitude: z.number(),
+  Location: z.string().nullable().optional(),
+  Views: z.array(z.object({ Id: z.number().int(), Status: z.string().nullable().optional(), Description: z.string().nullable().optional() })).max(12),
+});
+
+export function validIbiImage(v: string, host: string) {
+  return checkUrl(v, host, /^\/map\/Cctv\/[0-9]{1,7}$/);
+}
+
+/** One camera record per enabled view; the picture address is built from the view id. */
+export function parseIbi(raw: unknown, o: { prefix: string; host: string; region: string; publisher: string }) {
+  if (!Array.isArray(raw)) throw new UpstreamError('unexpected catalogue shape', 'parse');
+  const items: CameraRecord[] = [];
+  let rejected = 0;
+  const seen = new Set<number>();
+  for (const r of capped(raw, 6_000)) {
+    const p = Ibi.safeParse(r);
+    if (!p.success) {
+      rejected += 1;
+      continue;
+    }
+    const c = p.data;
+    const place = cleanText(c.Location ?? '', 100);
+    if (!place || !located(c.Latitude, c.Longitude)) {
+      rejected += 1;
+      continue;
+    }
+    const views = c.Views.filter((v) => v.Status === 'Enabled' && v.Id > 0 && v.Id < 10_000_000 && !seen.has(v.Id));
+    for (const v of views) {
+      seen.add(v.Id);
+      const imageUrl = validIbiImage(`https://${o.host}/map/Cctv/${v.Id}`, o.host);
+      if (!imageUrl) continue;
+      const what = cleanText(v.Description ?? '', 40);
+      const name = views.length > 1 && what && !/^(n\/?a|none|road|unknown)$/i.test(what) ? `${place} (${what})` : place;
+      const road = cleanText(c.Roadway ?? '', 40);
+      items.push({ id: `${o.prefix}-${v.Id}`, name, lat: c.Latitude, lon: c.Longitude, region: road ? `${road}, ${o.region}` : o.region, publisher: o.publisher, imageUrl });
+    }
+  }
+  return { items, rejected };
+}
+
+function ibiProvider(prefix: string, host: string, region: string, publisher: string, key: () => string | undefined): Provider {
+  return {
+    key: prefix,
+    publisher,
+    ttl: 6 * 3600_000,
+    enabled: () => Boolean(key()),
+    load: async () => {
+      const k = key();
+      if (!k) return { items: [], rejected: 0 };
+      const raw = await fetchJson(`https://${host}/api/v2/get/cameras?key=${encodeURIComponent(k)}&format=json`, { maxBytes: 8 * 1024 * 1024, timeoutMs: 30_000 });
+      return parseIbi(raw, { prefix, host, region, publisher });
+    },
+  };
+}
+
+export const IBI_HOSTS = ['511on.ca', '511.alberta.ca', '511.alaska.gov', '511.idaho.gov'];
+
+// --- Queensland ------------------------------------------------------------------
+// QLDTraffic's API (Department of Transport and Main Roads, CC BY 4.0 AU).
+// It needs a key: the shared public key in TMR's specification is usually
+// over its quota, so the operator asks TMR for their own (QLDTRAFFIC_KEY).
+// Pictures are only taken from TMR's own QLDTraffic hosts.
+
+export const QLD_IMAGE_HOSTS = ['webcams.qldtraffic.qld.gov.au', 'data.qldtraffic.qld.gov.au', 'qldtraffic.qld.gov.au', 'www.qldtraffic.qld.gov.au'];
+
+const QldCam = z.object({
+  geometry: z.object({ coordinates: z.tuple([z.number(), z.number()]) }),
+  properties: z.object({
+    id: z.number().int(),
+    description: z.string(),
+    direction: z.string().nullable().optional(),
+    district: z.string().nullable().optional(),
+    locality: z.string().nullable().optional(),
+    image_url: z.string(),
+  }),
+});
+
+export function validQldImage(v: string) {
+  let url: URL;
+  try {
+    url = new URL(v.replace(/^http:\/\//, 'https://'));
+  } catch {
+    return undefined;
+  }
+  if (!QLD_IMAGE_HOSTS.includes(url.hostname)) return undefined;
+  return checkUrl(url.toString(), url.hostname, /^\/[A-Za-z0-9_./-]{1,200}\.(jpg|jpeg)$/i);
+}
+
+export function parseQueensland(raw: unknown) {
+  const list = (raw as { features?: unknown })?.features;
+  if (!Array.isArray(list)) throw new UpstreamError('unexpected catalogue shape', 'parse');
+  const items: CameraRecord[] = [];
+  let rejected = 0;
+  const seen = new Set<number>();
+  for (const r of capped(list, 3_000)) {
+    const p = QldCam.safeParse(r);
+    if (!p.success) {
+      rejected += 1;
+      continue;
+    }
+    const { properties: c, geometry } = p.data;
+    const [lon, lat] = geometry.coordinates;
+    const imageUrl = validQldImage(c.image_url);
+    const name = cleanText(c.description, 100);
+    if (seen.has(c.id) || c.id < 0 || c.id > 9_999_999 || !imageUrl || !name || !located(lat, lon)) {
+      rejected += 1;
+      continue;
+    }
+    seen.add(c.id);
+    const place = cleanText(c.locality ?? c.district ?? '', 40);
+    items.push({ id: `qld-${c.id}`, name, lat, lon, region: place ? `${place}, Queensland` : 'Queensland', publisher: 'QLDTraffic (TMR)', imageUrl });
+  }
+  return { items, rejected };
+}
+
+const queensland: Provider = {
+  key: 'qld',
+  publisher: 'QLDTraffic (TMR)',
+  ttl: 6 * 3600_000,
+  enabled: () => Boolean(keys.queensland),
+  load: async () => {
+    const k = keys.queensland;
+    if (!k) return { items: [], rejected: 0 };
+    return parseQueensland(await fetchJson(`https://api.qldtraffic.qld.gov.au/v1/webcams?apikey=${encodeURIComponent(k)}`, { maxBytes: 4 * 1024 * 1024, timeoutMs: 30_000 }));
+  },
+};
+const ontario = ibiProvider('on', '511on.ca', 'Ontario', 'Ontario 511', () => keys.ontario);
+const alberta = ibiProvider('ab', '511.alberta.ca', 'Alberta', '511 Alberta', () => keys.alberta);
+const alaska = ibiProvider('ak', '511.alaska.gov', 'Alaska', 'Alaska 511', () => keys.alaska);
+const idaho = ibiProvider('id', '511.idaho.gov', 'Idaho', 'Idaho 511', () => keys.idaho);
+
+export const MORE_PROVIDERS: Provider[] = [spain, nyc, washington, iowa, iceland, toronto, newZealand, delaware, lithuania, austin, calgary, seattle, oregon, maryland, ontario, alberta, alaska, idaho, queensland];
 
 /** Ids these providers make. */
-export const MORE_ID = /^(es-[0-9]{1,7}|nyc-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|wa-[0-9]{1,7}|ia-[0-9]{1,10}|is-[a-z0-9_-]{1,60}|to-[0-9]{1,6}|nz-[0-9]{1,6}|de-[A-Z0-9_-]{2,20}|lt-[0-9]{1,6}|atx-[0-9]{1,6}|yyc-[0-9]{1,4}|sea-[A-Za-z0-9_-]{1,40})$/;
+export const MORE_ID = /^(es-[0-9]{1,7}|nyc-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|wa-[0-9]{1,7}|ia-[0-9]{1,10}|is-[a-z0-9_-]{1,60}|to-[0-9]{1,6}|nz-[0-9]{1,6}|de-[A-Z0-9_-]{2,20}|lt-[0-9]{1,6}|atx-[0-9]{1,6}|yyc-[0-9]{1,4}|sea-[A-Za-z0-9_-]{1,40}|or-[0-9]{1,5}|md-[0-9a-f]{32}|(?:on|ab|ak|id)-[0-9]{1,7}|qld-[0-9]{1,7})$/;

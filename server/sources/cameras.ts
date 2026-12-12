@@ -447,13 +447,17 @@ const records = new Map<string, CameraRecord>();
 export const cameras: SourceDef<Camera> = {
   id: 'cams',
   name: 'Road cameras',
-  publisher: 'TfL, LTA Singapore, HK Transport Department, Caltrans, Fintraffic, DriveBC, DGT, NYC DOT, WSDOT, Iowa DOT, Vegagerðin, City of Toronto, NZTA, DelDOT, Via Lietuva, City of Austin, City of Calgary, Seattle DOT',
+  publisher: 'TfL, LTA Singapore, HK Transport Department, Caltrans, Fintraffic, DriveBC, DGT, NYC DOT, WSDOT, Iowa DOT, Vegagerðin, City of Toronto, NZTA, DelDOT, Via Lietuva, City of Austin, City of Calgary, Seattle DOT, ODOT TripCheck, MDOT SHA CHART, Ontario 511, 511 Alberta, Alaska 511, Idaho 511, QLDTraffic (TMR)',
   every: 90_000,
   staleAfter: 30 * 60_000,
   load: async (): Promise<Loaded<Camera>> => {
     const now = Date.now();
     let anyOk = false;
     for (const p of PROVIDERS) {
+      if (p.enabled && !p.enabled()) {
+        catalogues.delete(p.key);
+        continue;
+      }
       const have = catalogues.get(p.key);
       if (have && now - have.at < p.ttl) {
         anyOk = true;
@@ -478,7 +482,7 @@ export const cameras: SourceDef<Camera> = {
       for (const r of c.items) records.set(r.id, r);
     }
     return {
-      items: [...records.values()].map(({ imageUrl: _i, streamUrl: _s, maxAge: _m, ...camera }) => camera),
+      items: [...records.values()].map(({ imageUrl: _i, streamUrl: _s, maxAge: _m, reencode: _r, ...camera }) => camera),
       rejected,
     };
   },

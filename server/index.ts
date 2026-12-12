@@ -11,11 +11,15 @@ import { createStore } from './sources/index.js';
 import { setTflKey } from './sources/cameras.js';
 import { setBarentsWatch } from './sources/ships.js';
 import { setWindyKey } from './sources/windy.js';
+import { setCameraKeys } from './sources/cameras-more.js';
+import { setFfmpeg } from './live.js';
 import { AuditLog, auditKeys, auditSecret, NO_AUDIT, type Audit } from './audit.js';
 
 const config = loadConfig();
 const store = createStore({ radar: config.ENABLE_RAINVIEWER, ships: config.ENABLE_SHIPS, news: config.ENABLE_NEWS, webcams: Boolean(config.WINDY_WEBCAMS_KEY) });
 setWindyKey(config.WINDY_WEBCAMS_KEY);
+setCameraKeys({ ontario: config.ONTARIO511_KEY, alberta: config.ALBERTA511_KEY, alaska: config.ALASKA511_KEY, idaho: config.IDAHO511_KEY, queensland: config.QLDTRAFFIC_KEY });
+setFfmpeg(config.FFMPEG_PATH);
 
 // The encrypted audit log, on the data volume next to the push store.
 let auditLog: AuditLog | null = null;

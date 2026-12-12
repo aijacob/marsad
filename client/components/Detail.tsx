@@ -95,6 +95,13 @@ export function cameraCredit(id: string, now: number): string {
   if (id.startsWith('atx-')) return 'Source: City of Austin Transportation and Public Works, Austin open data (public domain).';
   if (id.startsWith('yyc-')) return 'Contains information licensed under the Open Government Licence – City of Calgary.';
   if (id.startsWith('sea-')) return 'Source: Seattle Department of Transportation (SDOT), City of Seattle open data.';
+  if (id.startsWith('or-')) return 'Source: Oregon Department of Transportation, TripCheck.com.';
+  if (id.startsWith('md-')) return 'Source: Maryland Department of Transportation State Highway Administration, CHART.';
+  if (id.startsWith('on-')) return 'Source: Ontario 511, Ministry of Transportation Ontario.';
+  if (id.startsWith('ab-')) return 'Source: 511 Alberta, Government of Alberta.';
+  if (id.startsWith('ak-')) return 'Source: Alaska 511, Alaska Department of Transportation and Public Facilities.';
+  if (id.startsWith('id-')) return 'Source: Idaho 511, Idaho Transportation Department.';
+  if (id.startsWith('qld-')) return 'State of Queensland (Department of Transport and Main Roads) QLDtraffic API, licensed under CC BY 4.0 AU.';
   return '';
 }
 
@@ -225,11 +232,38 @@ export function CameraLive({ cam, onFail, compact = false }: { cam: Camera; onFa
           const hls = new Hls({ enableWorker: false, liveSyncDurationCount: 2, xhrSetup: (xhr) => {
             xhr.withCredentials = false;
           } });
-          hls.on(Hls.Events.ERROR, (_e, d) => d.fatal && broke());
+          // Some cameras send the odd frame the browser cannot decode. Reset
+          // the decoder and carry on a few times before giving up, and retry
+          // the network once, so one bad frame does not end the video.
+          let mediaTries = 0;
+          let totalTries = 0;
+          let netTries = 0;
+          const recoverMedia = () => {
+            if (cancelled) return;
+            if (mediaTries >= 4 || totalTries >= 20) return broke();
+            mediaTries += 1;
+            totalTries += 1;
+            setTimeout(() => !cancelled && hls.recoverMediaError(), 300 * mediaTries);
+          };
+          hls.on(Hls.Events.ERROR, (_e, d) => {
+            if (d.type === Hls.ErrorTypes.MEDIA_ERROR && (d.fatal || d.details === 'bufferAppendingError')) recoverMedia();
+            else if (d.fatal && d.type === Hls.ErrorTypes.NETWORK_ERROR && netTries < 1) {
+              netTries += 1;
+              hls.startLoad();
+            } else if (d.fatal) broke();
+          });
+          hls.on(Hls.Events.FRAG_BUFFERED, () => {
+            mediaTries = 0;
+          });
+          el.addEventListener('error', recoverMedia);
           hls.loadSource(url);
           hls.attachMedia(el);
-          destroy = () => hls.destroy();
+          destroy = () => {
+            el.removeEventListener('error', recoverMedia);
+            hls.destroy();
+          };
         } else if (el.canPlayType('application/vnd.apple.mpegurl')) {
+          el.addEventListener('error', broke, { once: true });
           el.src = url;
         } else {
           broke();
@@ -255,7 +289,6 @@ export function CameraLive({ cam, onFail, compact = false }: { cam: Camera; onFa
         controls={!compact}
         aria-label={t('Live video from the {name} camera', { name: cam.name })}
         onPlaying={() => setState('ok')}
-        onError={() => setState('error')}
         data-state={state}
       />
       {(!compact || state === 'error') && (

@@ -11,6 +11,8 @@ export interface CameraRecord extends Camera {
   streamUrl?: string;
   /** refuse a still older than this, ms, when the publisher dates its images */
   maxAge?: number;
+  /** the publisher's video needs re-encoding before browsers can play it */
+  reencode?: boolean;
 }
 
 export interface Provider {
@@ -18,6 +20,8 @@ export interface Provider {
   publisher: string;
   /** how long a catalogue stays good before it is fetched again */
   ttl: number;
+  /** false when the provider needs a key the operator has not set */
+  enabled?: () => boolean;
   load(): Promise<{ items: CameraRecord[]; rejected: number }>;
 }
 

@@ -7,7 +7,7 @@
 
 <p align="center">
   <b>A live, checked globe of what is happening on Earth.</b><br>
-  Earthquakes, tsunamis, storms, fires, ships, aircraft, satellites, weather from space and 15,800 public cameras.<br>
+  Earthquakes, tsunamis, storms, fires, ships, aircraft, satellites, weather from space and 17,500 public cameras.<br>
   Self-hosted, no API keys, in English and Arabic.
 </p>
 
@@ -39,7 +39,7 @@
 <table>
   <tr>
     <td width="50%"><img src="docs/screenshots/02-khalifasat.webp" alt="KhalifaSat selected on the globe, with its orbit and operator"><br><sub><b>Satellites, tracked every second.</b> Stations, science, weather, navigation, and 34 satellites of the Middle East, from KhalifaSat and MBZ-SAT to Arabsat, Türksat and Nilesat.</sub></td>
-    <td width="50%"><img src="docs/screenshots/03-cameras-new-york.webp" alt="Public traffic cameras across Manhattan"><br><sub><b>15,800 public cameras.</b> Open feeds from transport agencies in 16 countries, states and provinces, with live video in California and Delaware.</sub></td>
+    <td width="50%"><img src="docs/screenshots/03-cameras-new-york.webp" alt="Public traffic cameras across Manhattan"><br><sub><b>17,500 public cameras.</b> Open feeds from transport agencies in 18 countries, states and provinces (23 with free keys), with live video in California, Delaware and Maryland.</sub></td>
   </tr>
   <tr>
     <td width="50%"><img src="docs/screenshots/04-camera-card.webp" alt="A Spanish DGT traffic camera with its source credited"><br><sub><b>Every source credited.</b> Each camera and report says who published it, under which licence, with a link to the original.</sub></td>
@@ -91,7 +91,7 @@ DOMAIN=marsad.example.com docker compose --profile https up -d   # automatic HTT
 | Live satellite: GOES-West, GOES-East, Meteosat, Meteosat Indian Ocean and Himawari stitched into one picture of the planet | NOAA and JMA via NASA GIBS; EUMETSAT | 10 min (Meteosat hourly) |
 | Satellite imagery, yesterday | NASA GIBS, VIIRS | daily |
 | City lights | NASA Black Marble | static |
-| Road cameras, about 15,800 | TfL London, LTA Singapore, HK Transport Department, Caltrans (about 2,200 with live video), Fintraffic road weather cameras in Finland, DriveBC in British Columbia, DGT across Spain (about 2,000), NYC DOT (about 970), WSDOT in Washington State (about 1,600), Iowa DOT (about 1,250), Vegagerðin in Iceland (about 500), City of Toronto, NZ Transport Agency Waka Kotahi, DelDOT in Delaware (about 370, live video only), Via Lietuva in Lithuania (about 310), the City of Austin (about 830), Seattle DOT (about 380) and the City of Calgary (about 220) | live video, 20 s stills, or 2 to 15 min stills depending on the publisher |
+| Road cameras, about 17,500 | TfL London, LTA Singapore, HK Transport Department, Caltrans (about 2,200 with live video), Fintraffic road weather cameras in Finland, DriveBC in British Columbia, DGT across Spain (about 2,000), NYC DOT (about 970), WSDOT in Washington State (about 1,600), Iowa DOT (about 1,250), Vegagerðin in Iceland (about 500), City of Toronto, NZ Transport Agency Waka Kotahi, DelDOT in Delaware (about 370, live video only), Via Lietuva in Lithuania (about 310), the City of Austin (about 830), Seattle DOT (about 380), the City of Calgary (about 220), ODOT TripCheck in Oregon (about 1,170) and MDOT SHA CHART in Maryland (about 520, live video only). With free keys: Ontario 511, 511 Alberta, Alaska 511, Idaho 511 and QLDTraffic in Queensland | live video, 20 s stills, or 2 to 15 min stills depending on the publisher |
 | Your own cameras | wherever you host them | you choose |
 
 ## Things you can do
@@ -174,6 +174,30 @@ Public cameras are shown exactly as their publishers share them, as stills or li
 
 On the camera wall each still is fetched no more than every 30 seconds, and at most two tiles play live video at once, so a full wall of 16 stays inside the server's default limit of 90 pictures a minute per visitor. Nothing is fetched while the tab is hidden.
 
+### More cameras with free keys
+
+Five more networks need a key that only you can ask for, in your own name, so they stay off until you add one to `.env`:
+
+| Setting | Cameras | How to get the key |
+|---|---|---|
+| `ONTARIO511_KEY` | Ontario highways | Sign up on [511on.ca](https://511on.ca/developers/doc), then request a developer API key |
+| `ALBERTA511_KEY` | Alberta highways | Same, on [511.alberta.ca](https://511.alberta.ca/developers/doc) |
+| `ALASKA511_KEY` | Alaska highways | Same, on [511.alaska.gov](https://511.alaska.gov/developers/doc) |
+| `IDAHO511_KEY` | Idaho highways | Same, on [511.idaho.gov](https://511.idaho.gov/developers/doc) |
+| `QLDTRAFFIC_KEY` | Queensland | Email QLDTraffic@tmr.qld.gov.au with your organisation, contact name, email and application name |
+
+### Live video browsers cannot play
+
+About 50 of Maryland's cameras send full Baseline H.264, which browsers do not decode, so their live video stays black. Give Marsad an ffmpeg built with libx264 (`FFMPEG_PATH`) and it re-encodes just those streams on the fly into ordinary H.264, one short segment at a time: ffmpeg reads a checked video segment from a pipe and writes one to a pipe, with no files, no network and a time limit, at most three at once. The player also recovers from the odd frame a camera garbles, instead of giving up. A few Maryland cameras show their encoder's own "NO VIDEO" card or a corrupt picture; that is how the publisher sends them.
+
+### Places without open camera feeds (December 2026)
+
+- **New York (511NY)** moved to a new platform and retired its developer API; its cameras will come back when a documented API does.
+- **Québec 511** publishes its camera list as open data (CC BY 4.0), but its picture site blocks servers like Marsad's.
+- **New South Wales** publishes its camera list as open data, but its picture host only serves browsers on its own site.
+- **Taiwan and South Korea** publish road cameras as open data with free keys, but their streams are MJPEG or short-lived signed links on networks that could not be reached to test them; Japan's road cameras are not offered for reuse. **India** publishes camera counts and locations, not pictures, and no open camera feed turned up for Thailand, Malaysia, the Philippines or Indonesia.
+- For these places, and the Middle East below, the Windy webcams layer (`WINDY_WEBCAMS_KEY`) fills in with cameras their owners share.
+
 ### Why there are few public cameras in the Middle East
 
 Marsad shows cameras whose owners publish them for reuse: transport agencies' open data, or networks whose terms allow it. In December 2026 no government in the Gulf, the Levant, Türkiye or Egypt published its road cameras that way. Dubai's RTA and Abu Dhabi's Integrated Transport Centre run large networks but do not open them; ZATCA shows Saudi land-port cameras only inside its own website; Istanbul's municipality shows sightseeing cameras without publishing a feed; Cyprus publishes its CCTV locations as open data but not the pictures. So for the region Marsad uses the Windy Webcams API (set `WINDY_WEBCAMS_KEY`), where webcam owners in the UAE, Oman, Qatar, Saudi Arabia, Israel, Jordan, Lebanon, Türkiye, Egypt and Cyprus share their cameras.
@@ -243,6 +267,10 @@ Marsad only uses sources that publish for reuse, and shows the credit each one a
 - **NYC DOT, WSDOT, Iowa DOT and DelDOT** publish their cameras for public use; each agency's credit appears on its cameras. Delaware publishes live video only, relayed the same way as Caltrans.
 - **City of Austin** traffic cameras come from Austin's open data portal, where they are public domain; only cameras the city lists as switched on are shown.
 - **City of Calgary** traffic cameras are under the Open Government Licence – City of Calgary, whose credit appears on every Calgary camera.
+- **ODOT TripCheck** (Oregon) publishes its camera inventory and pictures on TripCheck.com; ODOT's credit appears on every Oregon camera.
+- **Maryland (MDOT SHA CHART)** publishes its camera list and live video in CHART's public data feeds; live video only, relayed the same way as Caltrans and Delaware.
+- **Ontario 511, 511 Alberta, Alaska 511 and Idaho 511** are used through each service's developer API with the operator's own free key, within their limit of ten calls a minute (Marsad asks once every six hours). The camera pictures themselves are public. Each service's credit appears on its cameras.
+- **QLDTraffic** (Queensland Department of Transport and Main Roads) is CC BY 4.0 AU and needs the operator's own key. Every Queensland camera shows the citation TMR asks for.
 - **Seattle DOT** cameras are published under the City of Seattle's open data policy, which puts its data on an open licence and asks for the source to be named; the credit appears on every Seattle camera. Washington State's cameras in Seattle come from WSDOT, so they are not shown twice.
 - **Windy.com webcams** (optional, with `WINDY_WEBCAMS_KEY`) are shared on Windy by their owners and shown under the Windy Webcams API terms: "Webcams provided by windy.com" with an "add a webcam" link on every webcam, each picture linking to the webcam's page on windy.com, pictures never enlarged. Free keys give small pictures whose addresses expire after ten minutes, so Marsad asks for them by map area as you zoom in, renews them by id, and stays under 600 requests an hour.
 - **Via Lietuva** publishes Lithuania's road cameras on eismoinfo.lt, the national traffic information service; its credit appears on every Lithuanian camera.
@@ -281,11 +309,14 @@ All settings are environment variables; see [.env.example](.env.example).
 | `PUSH_STORE_FILE` | `data/push-subscriptions.bin` | Where the encrypted subscriber list lives |
 | `PUSH_MAX_SUBSCRIPTIONS` | `10000` | Cap on subscribers |
 | `WINDY_WEBCAMS_KEY` | unset | Webcams worldwide, including the Middle East, from the Windy Webcams API (free key from api.windy.com/keys) |
+| `ONTARIO511_KEY`, `ALBERTA511_KEY`, `ALASKA511_KEY`, `IDAHO511_KEY` | unset | Road cameras from those 511 services (free developer key from each; see above) |
+| `QLDTRAFFIC_KEY` | unset | Queensland road cameras from QLDTraffic (key from TMR; see above) |
+| `FFMPEG_PATH` | unset | Absolute path to an ffmpeg with libx264, to re-encode live video browsers cannot decode (some Maryland cameras) |
 | `MARSAD_SECRET` | unset | Extra secret mixed into every server key (32+ characters). Recommended |
 | `SERVER_KEY_FILE` | `data/server.key` | Random key the server makes for the audit log when `MARSAD_SECRET` is unset |
 | `AUDIT_LOG` | `true` | The encrypted server audit log |
 | `AUDIT_LOG_FILE`, `AUDIT_LOG_MAX_MB`, `AUDIT_LOG_KEEP` | `data/audit.log`, 10, 5 | Where it lives, when it rotates, how many old files to keep |
-| `*_FILE` | unset | Read `MARSAD_SECRET`, `PUSH_VAPID_PRIVATE_KEY`, `TFL_APP_KEY` or the BarentsWatch pair from a file instead (Docker secrets) |
+| `*_FILE` | unset | Read `MARSAD_SECRET`, `PUSH_VAPID_PRIVATE_KEY`, `TFL_APP_KEY`, the camera keys or the BarentsWatch pair from a file instead (Docker secrets) |
 | `RATE_LIMIT_API`, `RATE_LIMIT_IMAGES`, `RATE_LIMIT_AIRCRAFT`, `RATE_LIMIT_LIVE`, `RATE_LIMIT_PUSH` | 180, 90, 40, 150, 12 | Requests per minute per client |
 
 ### Audit log
@@ -324,7 +355,7 @@ Stack: TypeScript, React, MapLibre GL, Hono on Node 22, Vite, Vitest.
 
 ## Credits
 
-Base map: OpenFreeMap © OpenMapTiles, data from OpenStreetMap contributors. Imagery from NASA GIBS. Coastlines from Natural Earth. Data from USGS, NOAA (tsunami centres and SWPC), NASA EONET, GDACS, the US National Weather Service, RainViewer, adsb.lol, The GDELT Project, EUMETSAT, NOAA GOES and JMA Himawari via NASA GIBS, Fintraffic Digitraffic, DriveBC, DGT, NYC DOT, WSDOT, Iowa DOT, Vegagerðin, the City of Toronto, NZ Transport Agency Waka Kotahi, DelDOT, Via Lietuva, the City of Austin, the City of Calgary, Seattle DOT, the Norwegian Coastal Administration via BarentsWatch, and the camera publishers listed above. Each keeps its own terms. Arabic type is IBM Plex Sans Arabic (SIL Open Font License).
+Base map: OpenFreeMap © OpenMapTiles, data from OpenStreetMap contributors. Imagery from NASA GIBS. Coastlines from Natural Earth. Data from USGS, NOAA (tsunami centres and SWPC), NASA EONET, GDACS, the US National Weather Service, RainViewer, adsb.lol, The GDELT Project, EUMETSAT, NOAA GOES and JMA Himawari via NASA GIBS, Fintraffic Digitraffic, DriveBC, DGT, NYC DOT, WSDOT, Iowa DOT, Vegagerðin, the City of Toronto, NZ Transport Agency Waka Kotahi, DelDOT, Via Lietuva, the City of Austin, the City of Calgary, Seattle DOT, ODOT TripCheck, MDOT SHA CHART, Ontario 511, 511 Alberta, Alaska 511, Idaho 511, the State of Queensland (TMR), the Norwegian Coastal Administration via BarentsWatch, and the camera publishers listed above. Each keeps its own terms. Arabic type is IBM Plex Sans Arabic (SIL Open Font License).
 
 ## License
 

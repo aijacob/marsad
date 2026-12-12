@@ -53,6 +53,19 @@ export const UPSTREAM_HOSTS = new Set([
   'trafficcam.calgary.ca',
   'web.seattle.gov', // Seattle DOT
   'www.seattle.gov',
+  'tripcheck.com', // Oregon DOT TripCheck
+  'chart.maryland.gov', // Maryland CHART, live video only
+  ...['strmr1', 'strmr2', 'strmr3', 'strmr4', 'strmr5', 'strmr6', 'strmr7', 'strmr8', 'strmr9', 'strmr10', 'strmr11', 'strmr12'].map((h) => `${h}.sha.maryland.gov`),
+  // 511 developer APIs (with the operator's own key) and their public camera pictures
+  '511on.ca',
+  '511.alberta.ca',
+  '511.alaska.gov',
+  '511.idaho.gov',
+  'api.qldtraffic.qld.gov.au', // Queensland TMR, with the operator's own key
+  'webcams.qldtraffic.qld.gov.au',
+  'data.qldtraffic.qld.gov.au',
+  'qldtraffic.qld.gov.au',
+  'www.qldtraffic.qld.gov.au',
   'api.windy.com', // Windy webcams, only with the operator's key
   'images-webcams.windy.com',
   // live satellite imagery: which image is newest

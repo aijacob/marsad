@@ -74,7 +74,7 @@ export const LAYER_INFO: LayerInfo[] = [
   { key: 'radar', name: 'Rain radar', source: 'radar', hint: 'RainViewer, personal and educational use', group: 'Sky' },
   { key: 'live', name: 'Live satellite', source: 'geo', hint: 'Five weather satellites, pictures from the last hour or so', group: 'Sky' },
   { key: 'imagery', name: 'Satellite imagery', hint: 'NASA VIIRS, yesterday', group: 'Sky' },
-  { key: 'cameras', name: 'Road cameras', source: 'cams', hint: 'Europe, the Americas, Asia and New Zealand; live video in California and Delaware', group: 'Cameras' },
+  { key: 'cameras', name: 'Road cameras', source: 'cams', hint: 'Europe, the Americas, Asia, Australia and New Zealand; live video in California, Delaware and Maryland', group: 'Cameras' },
   { key: 'webcams', name: 'Webcams', source: 'windy', hint: 'Windy.com webcams worldwide, including the Middle East; zoom in to load', group: 'Cameras' },
   { key: 'mycams', name: 'My cameras', hint: 'Your own, added below', group: 'Cameras' },
 ];

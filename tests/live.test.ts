@@ -411,6 +411,94 @@ describe('Austin, Calgary and Seattle', () => {
 
   it('knows the new ids and nothing near them', () => {
     for (const id of ['atx-229', 'yyc-0', 'sea-CMR-0112']) expect(isCameraId(id)).toBe(true);
-    for (const id of ['atx-x', 'yyc-12345', 'sea-../x', `md-${'a'.repeat(32)}`]) expect(isCameraId(id)).toBe(false);
+    for (const id of ['atx-x', 'yyc-12345', 'sea-../x']) expect(isCameraId(id)).toBe(false);
+  });
+});
+
+describe('Oregon, Maryland, the 511 services and Queensland', () => {
+  it('takes Oregon pictures by their checked, encoded file names', async () => {
+    const { parseOregon } = await import('../server/sources/cameras-more');
+    const cam = (id: number, filename: string, extra: Record<string, unknown> = {}) => ({ attributes: { cameraId: id, publishedImageId: id, filename, latitude: 44.98, longitude: -122.99, route: 'I-5   ', title: 'I-5 Salem at Exit 258', ...extra } });
+    const r = parseOregon({ features: [cam(651, 'HayesvilleInterch-S_pid651.jpg'), cam(654, 'Snake River_pid654.JPG'), cam(1504, 'I-5@Goshen_pid1504.jpg'), cam(1, '../../etc/passwd.jpg'), cam(2, 'x.jpg?next=evil'), cam(651, 'dupe.jpg')] });
+    expect(r.items.map((c) => [c.id, c.imageUrl, c.region])).toEqual([
+      ['or-651', 'https://tripcheck.com/RoadCams/cams/HayesvilleInterch-S_pid651.jpg', 'I-5, Oregon'],
+      ['or-654', 'https://tripcheck.com/RoadCams/cams/Snake%20River_pid654.JPG', 'I-5, Oregon'],
+      ['or-1504', 'https://tripcheck.com/RoadCams/cams/I-5%40Goshen_pid1504.jpg', 'I-5, Oregon'],
+    ]);
+    expect(r.rejected).toBe(3);
+  });
+
+  it('takes Maryland as live video only, names code-only cameras by place, and marks it for re-encoding', async () => {
+    const { parseMaryland, validMdStream } = await import('../server/sources/cameras-more');
+    const id = '7a00a1dc01250075004d823633235daa';
+    const cam = (extra: Record<string, unknown>) => ({ id, name: 'I-270 & Old Hundred Rd (MD 109)', description: 'I-270 & Old Hundred Rd (MD 109)(CAM 165)', cctvIp: 'strmr5.sha.maryland.gov', lat: 39.2773, lon: -77.3236, commMode: 'ONLINE', opStatus: 'OK', cameraCategories: ['Wash. DC'], ...extra });
+    const r = parseMaryland([
+      cam({}),
+      cam({ id: 'e'.repeat(32), name: '502004', description: 'US 50 AT MD 424' }),
+      cam({ id: 'b'.repeat(32), cctvIp: 'evil.example' }),
+      cam({ id: 'c'.repeat(32), commMode: 'OFFLINE' }),
+      cam({ id: 'd'.repeat(32), opStatus: 'COMM_FAILURE' }),
+    ]);
+    expect(r.items.map((c) => [c.id.slice(0, 7), c.name, c.region, c.videoOnly, c.reencode])).toEqual([
+      ['md-7a00', 'I-270 & Old Hundred Rd (MD 109)', 'Wash. DC, Maryland', true, true],
+      ['md-eeee', 'US 50 at MD 424', 'Wash. DC, Maryland', true, true],
+    ]);
+    expect(r.items[0].streamUrl).toBe(`https://strmr5.sha.maryland.gov/rtplive/${id}/playlist.m3u8`);
+    expect(r.rejected).toBe(1);
+    expect(validMdStream(`https://strmr5.sha.maryland.gov.evil.example/rtplive/${id}/playlist.m3u8`)).toBeUndefined();
+  });
+
+  it('builds 511 pictures from enabled view ids only, and skips the service without a key', async () => {
+    const m = await import('../server/sources/cameras-more');
+    const r = m.parseIbi(
+      [
+        { Id: 1, Roadway: 'Seward Highway', Latitude: 60.81, Longitude: -148.97, Location: 'Seward Highway @ Portage Glacier Road MP 78.9', Views: [{ Id: 459, Url: 'https://evil.example/x', Status: 'Enabled', Description: 'North' }, { Id: 460, Status: 'Enabled', Description: 'South' }, { Id: 461, Status: 'Disabled' }] },
+        { Id: 2, Roadway: 'Glenn Highway', Latitude: 61.2, Longitude: -149.7, Location: 'Glenn Highway @ Eagle River', Views: [{ Id: 467, Status: 'Enabled', Description: 'N/A' }] },
+        { Id: 3, Latitude: 0, Longitude: 0, Location: 'Nowhere', Views: [{ Id: 999, Status: 'Enabled' }] },
+      ],
+      { prefix: 'ak', host: '511.alaska.gov', region: 'Alaska', publisher: 'Alaska 511' },
+    );
+    expect(r.items.map((c) => [c.id, c.name, c.imageUrl, c.region])).toEqual([
+      ['ak-459', 'Seward Highway @ Portage Glacier Road MP 78.9 (North)', 'https://511.alaska.gov/map/Cctv/459', 'Seward Highway, Alaska'],
+      ['ak-460', 'Seward Highway @ Portage Glacier Road MP 78.9 (South)', 'https://511.alaska.gov/map/Cctv/460', 'Seward Highway, Alaska'],
+      ['ak-467', 'Glenn Highway @ Eagle River', 'https://511.alaska.gov/map/Cctv/467', 'Glenn Highway, Alaska'],
+    ]);
+    expect(r.rejected).toBe(1);
+
+    const on = m.MORE_PROVIDERS.find((p) => p.key === 'on')!;
+    const qld = m.MORE_PROVIDERS.find((p) => p.key === 'qld')!;
+    m.setCameraKeys({});
+    expect(on.enabled?.()).toBe(false);
+    expect(qld.enabled?.()).toBe(false);
+    expect(await on.load()).toEqual({ items: [], rejected: 0 });
+    m.setCameraKeys({ ontario: 'k'.repeat(32), queensland: 'q'.repeat(32) });
+    expect(on.enabled?.()).toBe(true);
+    expect(qld.enabled?.()).toBe(true);
+    m.setCameraKeys({});
+  });
+
+  it('takes Queensland pictures only from TMR’s own hosts', async () => {
+    const { parseQueensland } = await import('../server/sources/cameras-more');
+    const cam = (id: number, image_url: string) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [151.9763, -27.5657] }, properties: { id, description: 'Toowoomba - Down the Range - East', direction: 'East', district: 'Darling Downs', locality: 'Toowoomba City', image_url } });
+    const r = parseQueensland({ features: [cam(5, 'http://webcams.qldtraffic.qld.gov.au/Darling_Downs/toowoomba_range-east.jpg'), cam(6, 'https://evil.example/x.jpg'), cam(7, 'https://qldtraffic.qld.gov.au/x.jpg?a=b'), cam(8, 'https://qldtraffic.qld.gov.au/page.html')] });
+    expect(r.items.map((c) => [c.id, c.imageUrl, c.region])).toEqual([['qld-5', 'https://webcams.qldtraffic.qld.gov.au/Darling_Downs/toowoomba_range-east.jpg', 'Toowoomba City, Queensland']]);
+    expect(r.rejected).toBe(3);
+  });
+
+  it('re-encodes only flagged full-Baseline streams, and ffmpeg only ever uses pipes', async () => {
+    const { needsReencode, FFMPEG_ARGS } = await import('../server/live');
+    const master = (codec: string) => `#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=674060,CODECS="${codec}",RESOLUTION=704x480\nchunklist_w1.m3u8\n`;
+    expect(needsReencode(master('avc1.420029'), true, true)).toBe(true);
+    expect(needsReencode(master('avc1.420029'), false, true)).toBe(false);
+    expect(needsReencode(master('avc1.420029'), true, false)).toBe(false);
+    expect(needsReencode(master('avc1.42c00c'), true, true)).toBe(false);
+    expect(needsReencode(master('avc1.4d0028'), true, true)).toBe(false);
+    expect(FFMPEG_ARGS.filter((a) => /^(pipe:|\/|https?:|file:)/.test(a))).toEqual(['pipe:0', 'pipe:1']);
+    expect(FFMPEG_ARGS[FFMPEG_ARGS.indexOf('-protocol_whitelist') + 1]).toBe('pipe');
+  });
+
+  it('knows the new ids and nothing near them', () => {
+    for (const id of ['or-651', `md-${'a'.repeat(32)}`, 'on-815', 'ab-11', 'ak-467', 'id-2403', 'qld-5']) expect(isCameraId(id)).toBe(true);
+    for (const id of ['or-x', 'md-abc', 'on-', 'ab-12345678', 'qld-../x', 'ny-1']) expect(isCameraId(id)).toBe(false);
   });
 });

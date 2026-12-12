@@ -7,7 +7,7 @@
 
 <p align="center">
   <b>A live, checked globe of what is happening on Earth.</b><br>
-  Earthquakes, tsunamis, storms, fires, ships, aircraft, satellites, weather from space and 14,500 public cameras.<br>
+  Earthquakes, tsunamis, storms, fires, ships, aircraft, satellites, weather from space and 15,800 public cameras.<br>
   Self-hosted, no API keys, in English and Arabic.
 </p>
 
@@ -39,7 +39,7 @@
 <table>
   <tr>
     <td width="50%"><img src="docs/screenshots/02-khalifasat.webp" alt="KhalifaSat selected on the globe, with its orbit and operator"><br><sub><b>Satellites, tracked every second.</b> Stations, science, weather, navigation, and 34 satellites of the Middle East, from KhalifaSat and MBZ-SAT to Arabsat, Türksat and Nilesat.</sub></td>
-    <td width="50%"><img src="docs/screenshots/03-cameras-new-york.webp" alt="Public traffic cameras across Manhattan"><br><sub><b>14,500 public cameras.</b> Open feeds from transport agencies in 14 countries and states, with live video in California and Delaware.</sub></td>
+    <td width="50%"><img src="docs/screenshots/03-cameras-new-york.webp" alt="Public traffic cameras across Manhattan"><br><sub><b>15,800 public cameras.</b> Open feeds from transport agencies in 16 countries, states and provinces, with live video in California and Delaware.</sub></td>
   </tr>
   <tr>
     <td width="50%"><img src="docs/screenshots/04-camera-card.webp" alt="A Spanish DGT traffic camera with its source credited"><br><sub><b>Every source credited.</b> Each camera and report says who published it, under which licence, with a link to the original.</sub></td>
@@ -91,7 +91,7 @@ DOMAIN=marsad.example.com docker compose --profile https up -d   # automatic HTT
 | Live satellite: GOES-West, GOES-East, Meteosat, Meteosat Indian Ocean and Himawari stitched into one picture of the planet | NOAA and JMA via NASA GIBS; EUMETSAT | 10 min (Meteosat hourly) |
 | Satellite imagery, yesterday | NASA GIBS, VIIRS | daily |
 | City lights | NASA Black Marble | static |
-| Road cameras, about 14,500 | TfL London, LTA Singapore, HK Transport Department, Caltrans (about 2,200 with live video), Fintraffic road weather cameras in Finland, DriveBC in British Columbia, DGT across Spain (about 2,000), NYC DOT (about 970), WSDOT in Washington State (about 1,600), Iowa DOT (about 1,250), Vegagerðin in Iceland (about 500), City of Toronto, NZ Transport Agency Waka Kotahi, DelDOT in Delaware (about 370, live video only), and Via Lietuva in Lithuania (about 310) | live video, 20 s stills, or 2 to 15 min stills depending on the publisher |
+| Road cameras, about 15,800 | TfL London, LTA Singapore, HK Transport Department, Caltrans (about 2,200 with live video), Fintraffic road weather cameras in Finland, DriveBC in British Columbia, DGT across Spain (about 2,000), NYC DOT (about 970), WSDOT in Washington State (about 1,600), Iowa DOT (about 1,250), Vegagerðin in Iceland (about 500), City of Toronto, NZ Transport Agency Waka Kotahi, DelDOT in Delaware (about 370, live video only), Via Lietuva in Lithuania (about 310), the City of Austin (about 830), Seattle DOT (about 380) and the City of Calgary (about 220) | live video, 20 s stills, or 2 to 15 min stills depending on the publisher |
 | Your own cameras | wherever you host them | you choose |
 
 ## Things you can do
@@ -241,6 +241,9 @@ Marsad only uses sources that publish for reuse, and shows the credit each one a
 - **Caltrans** cameras and live video are published by the California Department of Transportation for public use; its credit appears on every California camera.
 - **Spain (DGT)** cameras come from the Spanish National Access Point for traffic data (nap.dgt.es), published for reuse under Spain's open-data reuse law with credit to the DGT, which appears on every Spanish camera.
 - **NYC DOT, WSDOT, Iowa DOT and DelDOT** publish their cameras for public use; each agency's credit appears on its cameras. Delaware publishes live video only, relayed the same way as Caltrans.
+- **City of Austin** traffic cameras come from Austin's open data portal, where they are public domain; only cameras the city lists as switched on are shown.
+- **City of Calgary** traffic cameras are under the Open Government Licence – City of Calgary, whose credit appears on every Calgary camera.
+- **Seattle DOT** cameras are published under the City of Seattle's open data policy, which puts its data on an open licence and asks for the source to be named; the credit appears on every Seattle camera. Washington State's cameras in Seattle come from WSDOT, so they are not shown twice.
 - **Windy.com webcams** (optional, with `WINDY_WEBCAMS_KEY`) are shared on Windy by their owners and shown under the Windy Webcams API terms: "Webcams provided by windy.com" with an "add a webcam" link on every webcam, each picture linking to the webcam's page on windy.com, pictures never enlarged. Free keys give small pictures whose addresses expire after ten minutes, so Marsad asks for them by map area as you zoom in, renews them by id, and stays under 600 requests an hour.
 - **Via Lietuva** publishes Lithuania's road cameras on eismoinfo.lt, the national traffic information service; its credit appears on every Lithuanian camera.
 - **Vegagerðin** (Iceland) publishes its road cameras on its open data service; its credit appears on every Icelandic camera.
@@ -321,7 +324,7 @@ Stack: TypeScript, React, MapLibre GL, Hono on Node 22, Vite, Vitest.
 
 ## Credits
 
-Base map: OpenFreeMap © OpenMapTiles, data from OpenStreetMap contributors. Imagery from NASA GIBS. Coastlines from Natural Earth. Data from USGS, NOAA (tsunami centres and SWPC), NASA EONET, GDACS, the US National Weather Service, RainViewer, adsb.lol, The GDELT Project, EUMETSAT, NOAA GOES and JMA Himawari via NASA GIBS, Fintraffic Digitraffic, DriveBC, DGT, NYC DOT, WSDOT, Iowa DOT, Vegagerðin, the City of Toronto, NZ Transport Agency Waka Kotahi, DelDOT, Via Lietuva, the Norwegian Coastal Administration via BarentsWatch, and the camera publishers listed above. Each keeps its own terms. Arabic type is IBM Plex Sans Arabic (SIL Open Font License).
+Base map: OpenFreeMap © OpenMapTiles, data from OpenStreetMap contributors. Imagery from NASA GIBS. Coastlines from Natural Earth. Data from USGS, NOAA (tsunami centres and SWPC), NASA EONET, GDACS, the US National Weather Service, RainViewer, adsb.lol, The GDELT Project, EUMETSAT, NOAA GOES and JMA Himawari via NASA GIBS, Fintraffic Digitraffic, DriveBC, DGT, NYC DOT, WSDOT, Iowa DOT, Vegagerðin, the City of Toronto, NZ Transport Agency Waka Kotahi, DelDOT, Via Lietuva, the City of Austin, the City of Calgary, Seattle DOT, the Norwegian Coastal Administration via BarentsWatch, and the camera publishers listed above. Each keeps its own terms. Arabic type is IBM Plex Sans Arabic (SIL Open Font License).
 
 ## License
 

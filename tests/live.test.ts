@@ -357,3 +357,60 @@ describe('Lithuania', () => {
     expect(r.rejected).toBe(2);
   });
 });
+
+describe('Austin, Calgary and Seattle', () => {
+  it('takes Austin cameras that are switched on, with the picture address built from the id', async () => {
+    const { parseAustin } = await import('../server/sources/cameras-more');
+    const cam = (id: string, extra: Record<string, unknown> = {}) => ({
+      camera_id: id,
+      location_name: ' BEN WHITE BLVD SVRD / LAMAR BLVD SVRD',
+      camera_status: 'TURNED_ON',
+      screenshot_address: `https://cctv.austinmobility.io/image/${id}.jpg`,
+      location: { type: 'Point', coordinates: [-97.7967, 30.2337] },
+      ...extra,
+    });
+    const r = parseAustin([
+      cam('229'),
+      cam('230', { camera_status: 'REMOVED' }),
+      cam('231', { screenshot_address: 'https://cctv.austinmobility.io/image/999.jpg' }),
+      cam('232', { screenshot_address: 'https://evil.example/image/232.jpg' }),
+      cam('233', { location: { coordinates: [0, 0] } }),
+    ]);
+    expect(r.items).toEqual([
+      expect.objectContaining({ id: 'atx-229', name: 'Ben White Blvd Service Rd / Lamar Blvd Service Rd', region: 'Austin, Texas', imageUrl: 'https://cctv.austinmobility.io/image/229.jpg' }),
+    ]);
+    expect(r.rejected).toBe(3);
+  });
+
+  it('takes Calgary cameras by their picture number, once each', async () => {
+    const { parseCalgary } = await import('../server/sources/cameras-more');
+    const cam = (url: string) => ({ camera_url: { url, description: 'Camera' }, quadrant: 'SW/SE', camera_location: 'Glenmore Trail / Macleod Trail S', point: { type: 'Point', coordinates: [-114.0716, 50.994] } });
+    const r = parseCalgary([cam('https://trafficcam.calgary.ca/loc0.jpg'), cam('https://trafficcam.calgary.ca/loc0.jpg'), cam('https://trafficcam.calgary.ca.evil.example/loc1.jpg'), cam('https://trafficcam.calgary.ca/loc2.jpg?next=https://evil.example/')]);
+    expect(r.items.map((c) => [c.id, c.region, c.imageUrl])).toEqual([['yyc-0', 'SW/SE, Calgary', 'https://trafficcam.calgary.ca/loc0.jpg']]);
+    expect(r.rejected).toBe(3);
+  });
+
+  it('takes the city’s own Seattle cameras and leaves the state’s to WSDOT', async () => {
+    const { parseSeattle } = await import('../server/sources/cameras-more');
+    const r = parseSeattle({
+      Features: [
+        {
+          PointCoordinate: [47.5268, -122.3928],
+          Cameras: [
+            { Id: 'CMR-0112', Description: 'Fauntleroy Way SW & SW Cloverdale St', ImageUrl: 'Fauntleroy_SW_Cloverdale_NS.jpg', Type: 'sdot' },
+            { Id: 'SR99Raye', Description: 'SR-99 @ Raye St', ImageUrl: '099vc03415.jpg', Type: 'wsdot' },
+            { Id: 'CMR-0113', Description: 'Elsewhere', ImageUrl: '../../evil.jpg', Type: 'sdot' },
+            { Id: 'CMR-0114', Description: 'Elsewhere', ImageUrl: 'https://evil.example/x.jpg', Type: 'sdot' },
+          ],
+        },
+      ],
+    });
+    expect(r.items.map((c) => [c.id, c.imageUrl])).toEqual([['sea-CMR-0112', 'https://www.seattle.gov/trafficcams/images/Fauntleroy_SW_Cloverdale_NS.jpg']]);
+    expect(r.rejected).toBe(2);
+  });
+
+  it('knows the new ids and nothing near them', () => {
+    for (const id of ['atx-229', 'yyc-0', 'sea-CMR-0112']) expect(isCameraId(id)).toBe(true);
+    for (const id of ['atx-x', 'yyc-12345', 'sea-../x', `md-${'a'.repeat(32)}`]) expect(isCameraId(id)).toBe(false);
+  });
+});

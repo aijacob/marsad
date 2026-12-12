@@ -47,6 +47,12 @@ export const UPSTREAM_HOSTS = new Set([
   'tmc.deldot.gov', // Delaware DOT, live video only
   'video.deldot.gov',
   'eismoinfo.lt', // Lithuania, Via Lietuva
+  'datahub.austintexas.gov', // City of Austin open data
+  'cctv.austinmobility.io',
+  'data.calgary.ca', // City of Calgary open data
+  'trafficcam.calgary.ca',
+  'web.seattle.gov', // Seattle DOT
+  'www.seattle.gov',
   'api.windy.com', // Windy webcams, only with the operator's key
   'images-webcams.windy.com',
   // live satellite imagery: which image is newest

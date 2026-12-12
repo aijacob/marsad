@@ -92,6 +92,9 @@ export function cameraCredit(id: string, now: number): string {
   if (id.startsWith('nz-')) return 'Source: NZ Transport Agency Waka Kotahi, licensed under CC BY 4.0.';
   if (id.startsWith('de-')) return 'Source: Delaware Department of Transportation (DelDOT).';
   if (id.startsWith('lt-')) return 'Source: Via Lietuva, eismoinfo.lt.';
+  if (id.startsWith('atx-')) return 'Source: City of Austin Transportation and Public Works, Austin open data (public domain).';
+  if (id.startsWith('yyc-')) return 'Contains information licensed under the Open Government Licence – City of Calgary.';
+  if (id.startsWith('sea-')) return 'Source: Seattle Department of Transportation (SDOT), City of Seattle open data.';
   return '';
 }
 

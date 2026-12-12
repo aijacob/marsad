@@ -447,7 +447,7 @@ const records = new Map<string, CameraRecord>();
 export const cameras: SourceDef<Camera> = {
   id: 'cams',
   name: 'Road cameras',
-  publisher: 'TfL, LTA Singapore, HK Transport Department, Caltrans, Fintraffic, DriveBC, DGT, NYC DOT, WSDOT, Iowa DOT, Vegagerðin, City of Toronto, NZTA, DelDOT, Via Lietuva',
+  publisher: 'TfL, LTA Singapore, HK Transport Department, Caltrans, Fintraffic, DriveBC, DGT, NYC DOT, WSDOT, Iowa DOT, Vegagerðin, City of Toronto, NZTA, DelDOT, Via Lietuva, City of Austin, City of Calgary, Seattle DOT',
   every: 90_000,
   staleAfter: 30 * 60_000,
   load: async (): Promise<Loaded<Camera>> => {

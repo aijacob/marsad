@@ -15,6 +15,9 @@ import { checkUrl, located, type CameraRecord, type Provider } from './camera-ki
 //   New Zealand     NZ Transport Agency Waka Kotahi (CC BY 4.0)
 //   Delaware        DelDOT, live video only
 //   Lithuania       Via Lietuva, eismoinfo.lt
+//   Austin          City of Austin Transportation (public domain)
+//   Calgary         City of Calgary (Open Government Licence – City of Calgary)
+//   Seattle         Seattle Department of Transportation (City of Seattle open data)
 //
 // The same rules as the first set: every image and stream address is checked
 // against one exact host and path shape when the catalogue loads, and the
@@ -629,7 +632,153 @@ const lithuania: Provider = {
   load: async () => parseLithuania(await fetchJson('https://eismoinfo.lt/eismoinfo-backend/camera-info-table', { maxBytes: 1024 * 1024, timeoutMs: 20_000 })),
 };
 
-export const MORE_PROVIDERS: Provider[] = [spain, nyc, washington, iowa, iceland, toronto, newZealand, delaware, lithuania];
+// --- Austin --------------------------------------------------------------------
+// City of Austin Transportation and Public Works, from the city's open data
+// portal (public domain). Only cameras the city lists as switched on.
+
+const AtxCam = z.object({
+  camera_id: z.string(),
+  location_name: z.string().optional(),
+  camera_status: z.string().optional(),
+  screenshot_address: z.string().optional(),
+  location: z.object({ coordinates: z.tuple([z.number(), z.number()]) }).optional(),
+});
+
+export function validAtxImage(v: string) {
+  return checkUrl(v, 'cctv.austinmobility.io', /^\/image\/[0-9]{1,6}\.jpg$/);
+}
+
+export function parseAustin(raw: unknown) {
+  if (!Array.isArray(raw)) throw new UpstreamError('unexpected catalogue shape', 'parse');
+  const items: CameraRecord[] = [];
+  let rejected = 0;
+  for (const r of capped(raw, 3_000)) {
+    const p = AtxCam.safeParse(r);
+    if (!p.success) {
+      rejected += 1;
+      continue;
+    }
+    const c = p.data;
+    if (c.camera_status !== 'TURNED_ON') continue;
+    const id = /^[0-9]{1,6}$/.test(c.camera_id) ? c.camera_id : undefined;
+    const imageUrl = validAtxImage(c.screenshot_address ?? '');
+    const [lon, lat] = c.location?.coordinates ?? [NaN, NaN];
+    const name = cleanText(roadName((c.location_name ?? '').trim().replace(/\s+/g, ' ').replace(/\bSvrd\b/gi, 'service rd')), 100);
+    if (!id || !imageUrl || imageUrl !== `https://cctv.austinmobility.io/image/${id}.jpg` || !name || !located(lat, lon)) {
+      rejected += 1;
+      continue;
+    }
+    items.push({ id: `atx-${id}`, name, lat, lon, region: 'Austin, Texas', publisher: 'City of Austin', imageUrl, every: 60 });
+  }
+  return { items, rejected };
+}
+
+const austin: Provider = {
+  key: 'atx',
+  publisher: 'City of Austin',
+  ttl: 6 * 3600_000,
+  load: async () => parseAustin(await fetchJson('https://datahub.austintexas.gov/resource/b4k4-adkb.json?$limit=3000', { maxBytes: 4 * 1024 * 1024, timeoutMs: 20_000 })),
+};
+
+// --- Calgary -------------------------------------------------------------------
+// City of Calgary open data, under the Open Government Licence – City of Calgary.
+
+const YycCam = z.object({
+  camera_url: z.object({ url: z.string() }),
+  camera_location: z.string().optional(),
+  quadrant: z.string().optional(),
+  point: z.object({ coordinates: z.tuple([z.number(), z.number()]) }).optional(),
+});
+
+export function validYycImage(v: string) {
+  return checkUrl(v, 'trafficcam.calgary.ca', /^\/loc[0-9]{1,4}\.jpg$/);
+}
+
+export function parseCalgary(raw: unknown) {
+  if (!Array.isArray(raw)) throw new UpstreamError('unexpected catalogue shape', 'parse');
+  const items: CameraRecord[] = [];
+  let rejected = 0;
+  const seen = new Set<string>();
+  for (const r of capped(raw, 1_000)) {
+    const p = YycCam.safeParse(r);
+    if (!p.success) {
+      rejected += 1;
+      continue;
+    }
+    const c = p.data;
+    const imageUrl = validYycImage(c.camera_url.url);
+    const id = imageUrl?.match(/loc([0-9]{1,4})\.jpg$/)?.[1];
+    const [lon, lat] = c.point?.coordinates ?? [NaN, NaN];
+    const name = cleanText(c.camera_location ?? '', 100);
+    if (!imageUrl || !id || seen.has(id) || !name || !located(lat, lon)) {
+      rejected += 1;
+      continue;
+    }
+    seen.add(id);
+    const quadrant = cleanText(c.quadrant ?? '', 10);
+    items.push({ id: `yyc-${id}`, name, lat, lon, region: quadrant ? `${quadrant}, Calgary` : 'Calgary', publisher: 'City of Calgary', imageUrl });
+  }
+  return { items, rejected };
+}
+
+const calgary: Provider = {
+  key: 'yyc',
+  publisher: 'City of Calgary',
+  ttl: 6 * 3600_000,
+  load: async () => parseCalgary(await fetchJson('https://data.calgary.ca/resource/k7p9-kppz.json?$limit=1000', { maxBytes: 1024 * 1024, timeoutMs: 20_000 })),
+};
+
+// --- Seattle -------------------------------------------------------------------
+// Seattle Department of Transportation cameras, published under the City of
+// Seattle's open data policy. The state's own cameras in the same feed come
+// from WSDOT already, so only the city's are kept.
+
+const SeaPoint = z.object({
+  PointCoordinate: z.tuple([z.number(), z.number()]),
+  Cameras: z.array(z.object({ Id: z.string(), Description: z.string(), ImageUrl: z.string(), Type: z.string() })).max(20),
+});
+
+export function validSeaImage(v: string) {
+  return checkUrl(v, 'www.seattle.gov', /^\/trafficcams\/images\/[A-Za-z0-9_.-]{1,80}\.jpg$/);
+}
+
+export function parseSeattle(raw: unknown) {
+  const list = (raw as { Features?: unknown })?.Features;
+  if (!Array.isArray(list)) throw new UpstreamError('unexpected catalogue shape', 'parse');
+  const items: CameraRecord[] = [];
+  let rejected = 0;
+  const seen = new Set<string>();
+  for (const r of capped(list, 1_500)) {
+    const p = SeaPoint.safeParse(r);
+    if (!p.success) {
+      rejected += 1;
+      continue;
+    }
+    const [lat, lon] = p.data.PointCoordinate;
+    for (const c of p.data.Cameras) {
+      if (c.Type !== 'sdot') continue;
+      const id = /^[A-Za-z0-9_-]{1,40}$/.test(c.Id) ? c.Id : undefined;
+      const imageUrl = /^[A-Za-z0-9_.-]{1,80}\.jpg$/.test(c.ImageUrl) ? validSeaImage(`https://www.seattle.gov/trafficcams/images/${c.ImageUrl}`) : undefined;
+      const name = cleanText(c.Description, 100);
+      if (!id || seen.has(id) || !imageUrl || !name || !located(lat, lon)) {
+        rejected += 1;
+        continue;
+      }
+      seen.add(id);
+      items.push({ id: `sea-${id}`, name, lat, lon, region: 'Seattle', publisher: 'Seattle DOT', imageUrl });
+    }
+  }
+  return { items, rejected };
+}
+
+const seattle: Provider = {
+  key: 'sea',
+  publisher: 'Seattle DOT',
+  ttl: 6 * 3600_000,
+  load: async () => parseSeattle(await fetchJson('https://web.seattle.gov/Travelers/api/Map/Data?zoomId=13&type=2', { maxBytes: 2 * 1024 * 1024, timeoutMs: 20_000 })),
+};
+
+export const MORE_PROVIDERS: Provider[] = [spain, nyc, washington, iowa, iceland, toronto, newZealand, delaware, lithuania, austin, calgary, seattle];
 
 /** Ids these providers make. */
-export const MORE_ID = /^(es-[0-9]{1,7}|nyc-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|wa-[0-9]{1,7}|ia-[0-9]{1,10}|is-[a-z0-9_-]{1,60}|to-[0-9]{1,6}|nz-[0-9]{1,6}|de-[A-Z0-9_-]{2,20}|lt-[0-9]{1,6})$/;
+export const MORE_ID = /^(es-[0-9]{1,7}|nyc-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|wa-[0-9]{1,7}|ia-[0-9]{1,10}|is-[a-z0-9_-]{1,60}|to-[0-9]{1,6}|nz-[0-9]{1,6}|de-[A-Z0-9_-]{2,20}|lt-[0-9]{1,6}|atx-[0-9]{1,6}|yyc-[0-9]{1,4}|sea-[A-Za-z0-9_-]{1,40})$/;

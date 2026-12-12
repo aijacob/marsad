@@ -46,6 +46,8 @@ export interface Settings {
   ships: 'all' | 'moving';
   /** lock after this many idle minutes (passphrase only); 0 = never */
   autoLock: 0 | 5 | 15 | 60;
+  /** how big the tiles on the camera wall are */
+  wallSize: 'small' | 'medium' | 'large';
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -84,6 +86,7 @@ export const DEFAULT_SETTINGS: Settings = {
   pushLevel: 'off',
   ships: 'all',
   autoLock: 15,
+  wallSize: 'medium',
 };
 
 const CHOICES: { [K in keyof Settings]?: readonly Settings[K][] } = {
@@ -104,6 +107,7 @@ const CHOICES: { [K in keyof Settings]?: readonly Settings[K][] } = {
   pushLevel: ['off', 'severe', 'tsunami'],
   ships: ['all', 'moving'],
   autoLock: [0, 5, 15, 60],
+  wallSize: ['small', 'medium', 'large'],
 };
 
 /** Merge an untrusted object onto the defaults, keeping only valid fields. */

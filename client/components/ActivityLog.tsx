@@ -30,6 +30,11 @@ export const LOG_LABEL: Record<string, string> = {
   'camera.plates.off': 'Number plate reading switched off',
   'camera.alerts': 'Camera alerts changed',
   'camera.every': 'Camera look interval changed',
+  'camera.pin': 'Camera pinned to the wall',
+  'camera.unpin': 'Camera taken off the wall',
+  'camera.pins.clear': 'Camera wall cleared',
+  'wall.open': 'Camera wall opened',
+  'search.cameras': 'Cameras searched',
   'sighting.alert': 'Camera alert',
   'sightings.delete': 'Sightings deleted',
   'search.sightings': 'Sightings searched',
@@ -61,7 +66,7 @@ export const logLabel = (k: string) => t(LOG_LABEL[k] ?? k);
 
 type Filter = 'all' | 'security' | 'cameras' | 'alerts';
 const SECURITY = /^(vault|backup|data|log|push)\./;
-const CAMERAS = /^(camera|sighting|sightings|search|teach|forget|look|open\.mycam|open\.camera)/;
+const CAMERAS = /^(camera|wall|sighting|sightings|search|teach|forget|look|open\.mycam|open\.camera)/;
 const ALERTS = /\.alert$/;
 
 /**

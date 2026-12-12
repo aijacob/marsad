@@ -32,6 +32,8 @@ export type Intent =
   | { kind: 'language'; lang: 'en' | 'ar' }
   | { kind: 'news'; about?: string; place?: string }
   | { kind: 'sightings'; query: string }
+  /** the camera wall, optionally searching cameras in a place */
+  | { kind: 'wall'; query?: string }
   | { kind: 'unknown'; text: string };
 
 const LAYER_WORDS: [RegExp, LayerKey][] = [
@@ -108,6 +110,14 @@ function sightingsQuery(t: string): string | null {
   return null;
 }
 
+/** "open the camera wall" → '', "cameras in London" → 'london', anything else → null. */
+function wallQuery(t: string): string | null {
+  if (/^(?:open |show |go to )?(?:me )?(?:the |my )?camera wall$|^(?:open |show )(?:me )?(?:my )?pinned cameras$/.test(t)) return '';
+  const m = t.match(/^(?:(?:show|find|search(?: for)?|open|any|are there(?: any)?)\s+)?(?:me\s+)?(?:the\s+)?(?:public\s+|traffic\s+|road\s+|live\s+)?(?:cameras?|cams?|webcams?|cctv)\s+(?:in|at|near|on|around|for)\s+(.+)$/);
+  if (m) return m[1].replace(PLACE_TAIL, '').replace(/^the\s+/, '').trim() || null;
+  return null;
+}
+
 export function parse(input: string, wake = ''): Intent {
   if (ARABIC.test(input)) return parseArabic(input, wake);
   const t = stripPreamble(input, wake);
@@ -118,6 +128,8 @@ export function parse(input: string, wake = ''): Intent {
 
   const seen = sightingsQuery(t);
   if (seen !== null) return { kind: 'sightings', query: seen };
+  const wall = wallQuery(t);
+  if (wall !== null) return wall ? { kind: 'wall', query: wall } : { kind: 'wall' };
 
   if (/^(help|what can (you|i) (do|say)|commands?)\b/.test(t)) return { kind: 'help' };
   if (/^(thanks|thank you|cheers|good job|nice)\b/.test(t)) return { kind: 'thanks' };
@@ -236,6 +248,9 @@ function parseArabic(input: string, wake: string): Intent {
   if (/^(ماذا|ماذا|شو|ايش|وش)\s+(رات|شافت|سجلت)\s+(كاميراتي|الكاميرات)/.test(t)) return { kind: 'sightings', query: '' };
   const sw = t.match(/^(?:ابحث عن|دور علي|دور عن|اعرض|هل رات كاميراتي|متي رات كاميراتي|متي شافت كاميراتي)\s+(.+?)\s+(?:في|من|على|علي)\s+(?:كاميراتي|الكاميرات)$/) ?? t.match(/^(?:هل رات|متي رات|متي شافت)\s+(?:كاميراتي|الكاميرات)\s+(.+)$/);
   if (sw) return { kind: 'sightings', query: sw[1] };
+  if (/^(?:افتح |اعرض |اظهر )?(?:لي )?جدار الكاميرات$/.test(t)) return { kind: 'wall' };
+  const cw = t.match(/^(?:(?:اعرض|اظهر|ابحث عن|افتح)\s+)?(?:لي\s+)?(?:ال)?كاميرات\s+(?:في|قرب|عند)\s+(.+)$/);
+  if (cw) return { kind: 'wall', query: cw[1] };
   let nw = t.match(/(?:اخبار|الاخبار|عناوين)\s+(?:عن|حول|بخصوص)\s+(.+)$/);
   if (nw) return { kind: 'news', about: nw[1] };
   nw = t.match(/(?:اخبار|الاخبار|عناوين)\s+(?:من|في|قرب)\s+(.+)$/);

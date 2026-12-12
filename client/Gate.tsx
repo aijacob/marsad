@@ -6,6 +6,7 @@ import { sanitizeSettings, type Settings } from './lib/settings';
 import { sanitizeLayers, type LayerState } from './components/Layers';
 import { isStringList, isWatchAreaList, type WatchArea } from './lib/watch';
 import { isMyCameraList, type MyCamera } from './lib/mycams';
+import { isPinList, type PinnedCamera } from './lib/pins';
 import { App } from './App';
 import { Logo } from './brand/Logo';
 import { detectLang, setLang, t } from './lib/i18n';
@@ -20,9 +21,10 @@ export interface Saved {
   areas: WatchArea[];
   seen: string[];
   mycams: MyCamera[];
+  pins: PinnedCamera[];
 }
 
-export function sanitizePrefs(v: unknown): Omit<Saved, 'areas' | 'seen' | 'mycams'> {
+export function sanitizePrefs(v: unknown): Omit<Saved, 'areas' | 'seen' | 'mycams' | 'pins'> {
   const o = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>;
   return {
     settings: sanitizeSettings(o.settings),
@@ -37,13 +39,14 @@ export function sanitizePrefs(v: unknown): Omit<Saved, 'areas' | 'seen' | 'mycam
 const isAny = (v: unknown): v is unknown => v !== undefined;
 
 async function loadSaved(): Promise<Saved> {
-  const [prefs, areas, seen, mycams] = await Promise.all([
+  const [prefs, areas, seen, mycams, pins] = await Promise.all([
     vault.get('prefs', isAny),
     vault.get('areas', isWatchAreaList),
     vault.get('seen', isStringList),
     vault.get('mycams', isMyCameraList),
+    vault.get('pins', isPinList),
   ]);
-  return { ...sanitizePrefs(prefs), areas: areas ?? [], seen: seen ?? [], mycams: mycams ?? [] };
+  return { ...sanitizePrefs(prefs), areas: areas ?? [], seen: seen ?? [], mycams: mycams ?? [], pins: pins ?? [] };
 }
 
 /**
@@ -90,7 +93,7 @@ export function Gate() {
       });
       loadSaved().then(setSaved);
     }
-    else if (state === 'unavailable') setSaved({ ...sanitizePrefs(null), areas: [], seen: [], mycams: [] });
+    else if (state === 'unavailable') setSaved({ ...sanitizePrefs(null), areas: [], seen: [], mycams: [], pins: [] });
     else if (state === 'locked') setSaved(null);
   }, [state]);
 
@@ -151,7 +154,7 @@ export function Gate() {
             className="link"
             onClick={() => {
               setSkip(true);
-              setSaved({ ...sanitizePrefs(null), areas: [], seen: [], mycams: [] });
+              setSaved({ ...sanitizePrefs(null), areas: [], seen: [], mycams: [], pins: [] });
             }}
           >
             {t('Continue without my saved data')}

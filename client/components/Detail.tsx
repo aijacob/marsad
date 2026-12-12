@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import { BadgeCheck, CircleAlert, ExternalLink, X } from 'lucide-react';
+import { BadgeCheck, CircleAlert, ExternalLink, Pin, PinOff, Search, X } from 'lucide-react';
 import type { Camera, GeoEvent, NewsItem, Satellite, Ship } from '../../shared/types';
 import type { Selection } from '../map/MapView';
+import { MAX_PINS, regionQuery, type Near } from '../lib/pins';
 import { cameraImageUrl, cameraLiveUrl } from '../lib/api';
-import { ago, altitude, coords, distance, int, SEVERITY_LABEL, speedFromKmh, speedFromKnots, stamp, utc } from '../lib/format';
+import { ago, altitude, coords, distance, int, nearDistance, SEVERITY_LABEL, speedFromKmh, speedFromKnots, stamp, utc } from '../lib/format';
 import { currentLang, locale, t, tNote, tTitle } from '../lib/i18n';
 import { positionAt } from '../lib/orbits';
 import { redact } from '../lib/mycams';
@@ -73,7 +74,7 @@ export const SHIP_KIND: Record<Ship['kind'], string> = {
 const ALERT_COLOUR = ['green', 'green', 'orange', 'red'];
 
 /** The attribution each camera publisher's licence asks for, word for word where they give it. */
-function cameraCredit(id: string, now: number): string {
+export function cameraCredit(id: string, now: number): string {
   if (id.startsWith('tfl-'))
     return 'Powered by TfL Open Data. Contains OS data © Crown copyright and database rights 2016 and Geomni UK Map data © and database rights 2019.';
   if (id.startsWith('sg-'))
@@ -195,7 +196,7 @@ function CameraImage({ cam }: { cam: Camera }) {
 }
 
 /** Live video relayed by the Marsad server: the browser never contacts the publisher. */
-function CameraLive({ cam, onFail }: { cam: Camera; onFail(): void }) {
+export function CameraLive({ cam, onFail, compact = false }: { cam: Camera; onFail(): void; compact?: boolean }) {
   const video = useRef<HTMLVideoElement>(null);
   const [state, setState] = useState<'loading' | 'ok' | 'error'>('loading');
   const fail = useRef(onFail);
@@ -248,21 +249,23 @@ function CameraLive({ cam, onFail }: { cam: Camera; onFail(): void }) {
         muted
         autoPlay
         playsInline
-        controls
+        controls={!compact}
         aria-label={t('Live video from the {name} camera', { name: cam.name })}
         onPlaying={() => setState('ok')}
         onError={() => setState('error')}
         data-state={state}
       />
-      <figcaption>
-        {state === 'error' ? (
-          cam.videoOnly ? t('The live video is not available right now.') : t('The live video is not available right now, showing stills instead.')
-        ) : (
-          <>
-            <span className="live-dot" aria-hidden="true" /> {state === 'ok' ? t('Live video, about half a minute behind.') : t('Connecting to the live video…')}
-          </>
-        )}
-      </figcaption>
+      {(!compact || state === 'error') && (
+        <figcaption>
+          {state === 'error' ? (
+            cam.videoOnly ? t('The live video is not available right now.') : t('The live video is not available right now, showing stills instead.')
+          ) : (
+            <>
+              <span className="live-dot" aria-hidden="true" /> {state === 'ok' ? t('Live video, about half a minute behind.') : t('Connecting to the live video…')}
+            </>
+          )}
+        </figcaption>
+      )}
     </figure>
   );
 }
@@ -425,7 +428,130 @@ function ShipBody({ ship, now }: { ship: Ship; now: number }) {
   );
 }
 
-export function Detail({ sel, onClose, now }: { sel: Selection; onClose(): void; now: number }) {
+/** What the camera card needs from the rest of the app: pins and what is nearby. */
+export interface CameraExtras {
+  pinned(id: string): boolean;
+  pinCount: number;
+  onPin(c: Camera): void;
+  onPinMany(cams: Camera[]): void;
+  nearby: Near<Camera>[];
+  events: Near<GeoEvent>[];
+  news: Near<NewsItem>[];
+  /** the camera list is still loading, so nearby cameras are not known yet */
+  loading: boolean;
+  onPick(sel: Selection): void;
+  onSearch(query: string): void;
+  onWall(): void;
+}
+
+function PinButton({ cam, x }: { cam: Camera; x: CameraExtras }) {
+  const on = x.pinned(cam.id);
+  const full = !on && x.pinCount >= MAX_PINS;
+  const label = on ? t('Take off the camera wall') : full ? t('The camera wall is full ({n} cameras)', { n: MAX_PINS }) : t('Pin to the camera wall');
+  return (
+    <button type="button" className={`icon-btn ${on ? 'is-on' : ''}`} aria-pressed={on} disabled={full} onClick={() => x.onPin(cam)} aria-label={label} title={label}>
+      {on ? <PinOff size={18} aria-hidden="true" /> : <Pin size={18} aria-hidden="true" />}
+    </button>
+  );
+}
+
+function CameraAround({ cam, x, now }: { cam: Camera; x: CameraExtras; now: number }) {
+  const unpinned = x.nearby.filter((n) => !x.pinned(n.item.id)).map((n) => n.item);
+  const room = Math.max(0, MAX_PINS - x.pinCount);
+  const willAdd = [...(x.pinned(cam.id) ? [] : [cam]), ...unpinned].slice(0, room);
+  const nNearby = willAdd.filter((c) => c.id !== cam.id).length;
+  const place = regionQuery(cam);
+  return (
+    <section className="around" aria-labelledby="around-title">
+      <h3 id="around-title">{t('Around this camera')}</h3>
+      <div className="around-actions">
+        <button type="button" className="btn small" onClick={x.onWall}>
+          {x.pinned(cam.id) ? t('Open the camera wall') : t('Camera wall')}
+          {x.pinCount > 0 && <span className="count">{x.pinCount}</span>}
+        </button>
+        <button type="button" className="btn small" onClick={() => x.onSearch(place)}>
+          <Search size={14} aria-hidden="true" /> {t('More cameras in {place}', { place })}
+        </button>
+      </div>
+
+      <h4>{t('Nearby cameras')}</h4>
+      {x.nearby.length === 0 ? (
+        <p className="empty">{x.loading ? t('Loading the camera list…') : t('No other public cameras within 15 km.')}</p>
+      ) : (
+        <>
+          <ul className="rows around-list">
+            {x.nearby.map(({ item: c, km }) => {
+              const on = x.pinned(c.id);
+              const full = !on && x.pinCount >= MAX_PINS;
+              return (
+                <li key={c.id} className="around-row">
+                  <button type="button" className="row" onClick={() => x.onPick({ kind: 'camera', item: c })}>
+                    <span className={`cam-dot ${c.live ? 'is-live' : ''}`} aria-hidden="true" />
+                    <span className="row-text">
+                      <span className="row-title" dir="auto">{c.name}</span>
+                      <span className="row-place">{c.live ? t('Live video') : c.region}</span>
+                    </span>
+                    <span className="row-time">{nearDistance(km)}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={`icon-btn tiny ${on ? 'is-on' : ''}`}
+                    aria-pressed={on}
+                    disabled={full}
+                    onClick={() => x.onPin(c)}
+                    aria-label={on ? t('Take {name} off the camera wall', { name: c.name }) : t('Pin {name} to the camera wall', { name: c.name })}
+                    title={on ? t('Take off the camera wall') : t('Pin to the camera wall')}
+                  >
+                    {on ? <PinOff size={13} aria-hidden="true" /> : <Pin size={13} aria-hidden="true" />}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+          {nNearby >= 2 && (
+            <button type="button" className="link" onClick={() => x.onPinMany(willAdd)}>
+              {x.pinned(cam.id) ? t('Pin the {n} nearby cameras to the wall', { n: nNearby }) : t('Pin this camera and the {n} nearby to the wall', { n: nNearby })}
+            </button>
+          )}
+        </>
+      )}
+
+      <h4>{t('Happening nearby')}</h4>
+      {x.events.length === 0 && x.news.length === 0 ? (
+        <p className="empty">{t('No events within 250 km and no news placed near here right now.')}</p>
+      ) : (
+        <ul className="rows around-list">
+          {x.events.map(({ item: e, km }) => (
+            <li key={e.id}>
+              <button type="button" className="row" onClick={() => x.onPick({ kind: 'event', item: e })}>
+                <Mark layer={e.layer} severity={e.severity} />
+                <span className="row-text">
+                  <span className="row-title">{tTitle(e.title)}</span>
+                  <span className="row-place">{t('{d} away', { d: nearDistance(km) })}</span>
+                </span>
+                <span className="row-time">{ago(e.time, now)}</span>
+              </button>
+            </li>
+          ))}
+          {x.news.map(({ item: n, km }) => (
+            <li key={n.id}>
+              <button type="button" className="row" onClick={() => x.onPick({ kind: 'news', item: n })}>
+                <span className="news-dot" aria-hidden="true" />
+                <span className="row-text">
+                  <span className="row-title" dir="auto">{n.title}</span>
+                  <span className="row-place">{t('{source}, {d} away', { source: n.domain, d: nearDistance(km) })}</span>
+                </span>
+                <span className="row-time">{ago(n.time, now)}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+export function Detail({ sel, onClose, now, camera }: { sel: Selection; onClose(): void; now: number; camera?: CameraExtras }) {
   let body: React.ReactNode;
   let title: string;
 
@@ -513,6 +639,7 @@ export function Detail({ sel, onClose, now }: { sel: Selection; onClose(): void;
         ) : (
           <p className="fine">{cameraCredit(c.id, now)}</p>
         )}
+        {camera && <CameraAround cam={c} x={camera} now={now} />}
       </>
     );
   } else if (sel.kind === 'mycam') {
@@ -560,9 +687,12 @@ export function Detail({ sel, onClose, now }: { sel: Selection; onClose(): void;
     <aside className="detail" aria-labelledby="detail-title">
       <header>
         <h2 id="detail-title" dir="auto">{title}</h2>
-        <button type="button" className="icon-btn" onClick={onClose} aria-label={t('Close details')}>
-          <X size={18} aria-hidden="true" />
-        </button>
+        <span className="detail-actions">
+          {sel.kind === 'camera' && camera && <PinButton cam={sel.item} x={camera} />}
+          <button type="button" className="icon-btn" onClick={onClose} aria-label={t('Close details')}>
+            <X size={18} aria-hidden="true" />
+          </button>
+        </span>
       </header>
       {body}
     </aside>

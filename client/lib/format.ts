@@ -119,6 +119,15 @@ export function distance(km: number): string {
   return prefs.units === 'imperial' ? t('{n} mi', { n: int(km * 0.621371) }) : t('{n} km', { n: int(km) });
 }
 
+/** A short distance, such as between two cameras on the same street: metres or feet below 1 km. */
+export function nearDistance(km: number): string {
+  if (prefs.units === 'imperial') {
+    const mi = km * 0.621371;
+    return mi < 0.2 ? t('{n} ft', { n: int(Math.max(10, Math.round((km * 3280.84) / 10) * 10)) }) : t('{n} mi', { n: mi < 10 ? mi.toFixed(1) : int(mi) });
+  }
+  return km < 1 ? t('{n} m', { n: int(Math.max(10, Math.round((km * 1000) / 10) * 10)) }) : t('{n} km', { n: km < 10 ? km.toFixed(1) : int(km) });
+}
+
 /** feet in (aviation's unit), shown as feet or metres */
 export function altitude(ft: number): string {
   return prefs.units === 'imperial' ? t('{n} ft', { n: int(ft) }) : t('{n} m', { n: int(ft * 0.3048) });

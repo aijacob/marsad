@@ -175,6 +175,6 @@ export function newsNear(items: NewsItem[], lat: number, lon: number, radiusKm =
 
 export function help(): string {
   return t(
-    'Try: give me a briefing. Fly to Dubai. Show ships. Track the space station. Biggest earthquake today. Anything near me. Switch to ember style. Just the map. Replay the last day. Space weather. Speak Arabic.',
+    'Try: give me a briefing. Fly to Dubai. Show ships. Cameras in London. Open the camera wall. Track the space station. Biggest earthquake today. Anything near me. Switch to ember style. Just the map. Replay the last day. Space weather. Speak Arabic.',
   );
 }

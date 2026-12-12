@@ -59,7 +59,7 @@ const STORE = 'vault';
 // Sightings carry pictures, so they are spread over eight records: saving a
 // new one re-encrypts one eighth of them, not all.
 export const SIGHTING_SHARDS = ['sightings-0', 'sightings-1', 'sightings-2', 'sightings-3', 'sightings-4', 'sightings-5', 'sightings-6', 'sightings-7'] as const;
-export const RECORDS = ['prefs', 'areas', 'seen', 'mycams', 'sightings', 'knowledge', 'log', ...SIGHTING_SHARDS] as const;
+export const RECORDS = ['prefs', 'areas', 'seen', 'mycams', 'pins', 'sightings', 'knowledge', 'log', ...SIGHTING_SHARDS] as const;
 export type RecordName = (typeof RECORDS)[number];
 const CHECK = 'passphrase-check';
 

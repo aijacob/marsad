@@ -50,7 +50,8 @@
     <td width="50%"><img src="docs/screenshots/08-activity-log.webp" alt="The tamper-evident activity log"><br><sub><b>A log of everything.</b> Every unlock, backup, camera and alert, hash-chained so a changed entry shows.</sub></td>
   </tr>
   <tr>
-    <td colspan="2" align="center"><img src="docs/screenshots/09-arabic.webp" alt="The whole interface in Arabic, right to left" width="50%"><br><sub><b>عربي بالكامل.</b> The interface, the assistant and the map's place names, laid out right to left.</sub></td>
+    <td width="50%"><img src="docs/screenshots/10-camera-wall.webp" alt="A camera wall with eight public cameras from London, New York, Hong Kong, Toronto, Iceland, Madrid, Singapore and Seattle"><br><sub><b>A wall of cameras.</b> Pin up to 16 cameras from anywhere and watch them side by side, with live video where the publisher streams it.</sub></td>
+    <td width="50%"><img src="docs/screenshots/09-arabic.webp" alt="The whole interface in Arabic, right to left"><br><sub><b>عربي بالكامل.</b> The interface, the assistant and the map's place names, laid out right to left.</sub></td>
   </tr>
 </table>
 
@@ -98,7 +99,10 @@ DOMAIN=marsad.example.com docker compose --profile https up -d   # automatic HTT
 - **Five globe styles.** Ops (city lights from space, glowing coastlines), Holo (Blue Marble under glass), Ember (molten coastlines on black), plus calm Chart and Night maps for daily use. Globe or flat, grid, stars, orbits, marker size and accent colour are all settings. Country names, place names and road or water names switch on and off separately, or press `L` for just the map.
 - **Watch areas.** Draw a box around a city and get an alert, in the app or as a browser notification, when something confirmed happens inside it. Download the area and its events as GeoJSON.
 - **Replay.** Scrub or play back the last day or week on the timeline.
-- **Go anywhere fast.** Press `/` or `Ctrl K` for places, satellites, watch areas, layers and styles. `Ctrl ,` opens settings.
+- **Go anywhere fast.** Press `/` or `Ctrl K` for places, cameras, satellites, watch areas, layers and styles. `Ctrl ,` opens settings.
+- **Search every camera.** Type a camera's name, a road or a city into the same search ("Piccadilly", "I-5", "cameras in Madrid", «دبي»). Accents and Arabic letter forms don't matter, and a city's own cameras come first. Press `Enter` to fly there, or `Shift Enter` to pin it without leaving the search.
+- **A camera wall.** Pin cameras from their card, from search, or a whole street at once, then press `W` to watch them side by side: up to 16, in small, medium or large tiles. Drag to reorder, enlarge one, play live video on up to two, or jump back to any camera on the map. Pins are saved encrypted with the rest of your setup and go into your backups.
+- **What is around a camera.** Every public camera's card lists the nearest other cameras (with a button to pin them all), recent events within 250 km, news placed nearby, and a search for more cameras in the same city.
 - **Live satellite.** The newest pictures from five weather satellites parked over the equator, stitched together so each covers the part of the planet it sees best: clouds, storms and dust as they are now, with city lights where it is night. The Middle East and India come from Meteosat's Indian Ocean satellite, almost straight overhead, while it is day there. Himawari, over Asia and the Pacific, is shown in black and white and only in daylight, since NASA's open copy has no night or colour version. The layer shows when each picture was taken. Open the International Space Station on the map for a link to NASA's live video from the station.
 - **Object recognition on your own cameras.** Switch on "Recognise objects" for a camera and Marsad looks at it every few seconds, finds people, vehicles, animals and 70 other everyday things, and lists every sighting with a picture. Search them in plain words ("cars", "dog", "سيارة"), by camera and by day, or pick an object and find others that look like it. Ask for alerts when a camera sees something, or ask the assistant "when did my cameras last see the van?".
 - **Number plates, on your own cameras.** Switch on "Read number plates" for a camera you are responsible for, like a driveway or a car park gate, and Marsad reads the plate on each vehicle, shows a sharp close-up of it, and lets you search by full or partial plate ("K 48271", "4827"), get an alert when a plate appears, or list every sighting of one plate. It forgives the characters cameras mix up (0 and O, 8 and B). It reads Latin letters and digits; Arabic script on a plate is not read.
@@ -166,7 +170,9 @@ See [SECURITY.md](SECURITY.md) for the threat model and how to report a problem.
 
 ## Public cameras
 
-Public cameras are shown exactly as their publishers share them, as stills or live video, with the publisher and licence credited on every camera. The "What is in this picture?" view names the objects in the current picture in your browser and keeps nothing. Public cameras never have plates read, and people are never recognised or compared, on any camera.
+Public cameras are shown exactly as their publishers share them, as stills or live video, with the publisher and licence credited on every camera and on the camera wall. The "What is in this picture?" view names the objects in the current picture in your browser and keeps nothing. Public cameras never have plates read, and people are never recognised or compared, on any camera.
+
+On the camera wall each still is fetched no more than every 30 seconds, and at most two tiles play live video at once, so a full wall of 16 stays inside the server's default limit of 90 pictures a minute per visitor. Nothing is fetched while the tab is hidden.
 
 ### Why there are few public cameras in the Middle East
 

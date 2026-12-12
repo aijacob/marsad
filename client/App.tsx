@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { AudioLines, Bell, LocateFixed, Minus, Plus, Search, Settings2 } from 'lucide-react';
+import { AudioLines, Bell, LayoutGrid, LocateFixed, Minus, Plus, Search, Settings2 } from 'lucide-react';
 import type { Aircraft, Camera, GeoEvent, NewsItem, Satellite, Severity, Ship, SourceHealth, SourceId } from '../shared/types';
 import { api } from './lib/api';
 import { logEvent } from './lib/activity';
@@ -17,7 +17,9 @@ import { Logo } from './brand/Logo';
 import { MapView, selectionId, type MapHandle, type Selection, type View } from './map/MapView';
 import { PLACES, REGIONS } from './places';
 import { Areas } from './components/Areas';
-import { Detail } from './components/Detail';
+import { Detail, type CameraExtras } from './components/Detail';
+import { CameraWall } from './components/CameraWall';
+import { isPinList, kmBetween, MAX_PINS, movePin, nearbyCameras, nearbyEvents, nearbyNews, pinMany, searchCameras, togglePin, type PinnedCamera } from './lib/pins';
 import { Feed } from './components/Feed';
 import { Fresh } from './components/Fresh';
 import { LAYER_INFO, Layers, sanitizeLayers, type LayerKey, type LayerState } from './components/Layers';
@@ -105,6 +107,7 @@ export function App({ saved, canSave }: { saved: Saved; canSave: boolean }) {
   const [areas, setAreas] = useState<WatchArea[]>(saved.areas);
   const [seen, setSeen] = useState<Set<string>>(() => new Set(saved.seen));
   const [myCams, setMyCams] = useState<MyCamera[]>(saved.mycams);
+  const [pins, setPins] = useState<PinnedCamera[]>(saved.pins);
 
   const prefs = useMemo(
     () => ({ settings, layers, range, minSeverity, inViewOnly, notify: notifyOn }),
@@ -123,6 +126,9 @@ export function App({ saved, canSave }: { saved: Saved; canSave: boolean }) {
     if (mounted.current && canSave) vault.put('mycams', myCams);
   }, [myCams, canSave]);
   useEffect(() => {
+    if (mounted.current && canSave) vault.put('pins', pins);
+  }, [pins, canSave]);
+  useEffect(() => {
     mounted.current = true;
   }, []);
 
@@ -130,7 +136,7 @@ export function App({ saved, canSave }: { saved: Saved; canSave: boolean }) {
   useEffect(() => {
     vault.setAutoLock(settings.autoLock);
   }, [settings.autoLock]);
-  // Blur people and plates on public cameras (on unless switched off).
+  // Any use of the page counts as activity for the idle lock.
   useEffect(() => {
     const touch = () => vault.touch();
     const opts = { passive: true, capture: true } as const;
@@ -220,6 +226,10 @@ export function App({ saved, canSave }: { saved: Saved; canSave: boolean }) {
   const [listening, setListening] = useState(false);
   const [log, setLog] = useState<Exchange[]>([]);
   const [follow, setFollow] = useState<string | null>(null);
+  const [wallOpen, setWallOpen] = useState(false);
+  // The search the wall opens with; `at` lets the same words be asked for twice.
+  const [wallQuery, setWallQuery] = useState<{ text: string; at: number } | undefined>(undefined);
+  const [paletteQuery, setPaletteQuery] = useState('');
 
   // --- data -------------------------------------------------------------
   const health = usePoll(api.health, 30_000);
@@ -230,7 +240,10 @@ export function App({ saved, canSave }: { saved: Saved; canSave: boolean }) {
   const alerts = usePoll(api.alerts, 5 * 60_000);
   const weather = usePoll(api.weather, 5 * 60_000);
   const space = usePoll(api.space, 15 * 60_000);
-  const cameras = usePoll(api.cameras, 5 * 60_000, layers.cameras);
+  // The camera list is also needed to search cameras and to find ones nearby,
+  // so it loads whenever any of those is in use, not only with the layer on.
+  const wantCatalog = layers.cameras || paletteOpen || wallOpen || selection?.kind === 'camera';
+  const cameras = usePoll(api.cameras, 5 * 60_000, wantCatalog);
   const sats = usePoll(api.satellites, 60 * 60_000, layers.satellites);
   const aurora = usePoll(api.aurora, 10 * 60_000, layers.aurora);
   const geo = usePoll(api.geo, 5 * 60_000, layers.live);
@@ -277,6 +290,13 @@ export function App({ saved, canSave }: { saved: Saved; canSave: boolean }) {
     () => [...(layers.cameras ? (cameras.data?.items ?? []) : []), ...(webcamBox ? (webcams.data?.items ?? []) : [])],
     [layers.cameras, cameras.data, webcamBox, webcams.data],
   );
+
+  // Every public camera this browser knows about, for search and "nearby".
+  const catalog = useMemo<Camera[]>(() => {
+    const road = cameras.data?.items ?? [];
+    const wy = webcams.data?.items ?? [];
+    return wy.length ? [...road, ...wy] : road;
+  }, [cameras.data, webcams.data]);
 
   const healthMap = useMemo(() => {
     const m = new Map<SourceId, SourceHealth>();
@@ -514,6 +534,7 @@ export function App({ saved, canSave }: { saved: Saved; canSave: boolean }) {
     }
     if (isWatchAreaList(data.areas)) setAreas(data.areas);
     if (isMyCameraList(data.mycams)) setMyCams(data.mycams);
+    if (isPinList(data.pins)) setPins(data.pins);
     vision.replace(data);
     if (isStringList(data.seen)) {
       setSeen(new Set(data.seen));
@@ -671,6 +692,36 @@ export function App({ saved, canSave }: { saved: Saved; canSave: boolean }) {
         setPlaying(false);
         setPlayhead(null);
         return t('Back to live.');
+      case 'wall': {
+        if (!intent.query) {
+          openWall();
+          return pins.length
+            ? tn(pins.length, 'Your camera wall has {n} camera.', 'Your camera wall has {n} cameras.', { n: pins.length })
+            : t('Your camera wall is empty. Pin cameras from their card on the map, or search for them on the wall.');
+        }
+        if (!catalog.length) {
+          openWall(intent.query);
+          return t('The camera list is still loading. The search on the wall will fill in as soon as it has.');
+        }
+        const place = findPlace(intent.query);
+        const name = place?.label ?? intent.query.replace(/(^|\s)\p{Ll}/gu, (m) => m.toUpperCase());
+        const found = searchCameras(catalog, intent.query, catalog.length);
+        openWall(intent.query);
+        if (found.length) {
+          return tn(found.length, 'I found {n} camera for {place}. Pick it to pin it.', 'I found {n} cameras for {place}. Pick the ones to pin.', { n: found.length, place: name });
+        }
+        // No camera is named after the place: look around it instead.
+        if (place) {
+          const around = catalog.filter((c) => kmBetween(place.lat, place.lon, c.lat, c.lon) <= 40);
+          if (around.length) {
+            setWallOpen(false);
+            setLayers((l) => (l.cameras ? l : { ...l, cameras: true }));
+            mapRef.current?.flyTo(place.lon, place.lat, 11);
+            return tn(around.length, 'No camera is named after {place}, but there is {n} within 40 km. Here it is on the map.', 'No camera is named after {place}, but there are {n} within 40 km. Here they are on the map.', { n: around.length, place: name });
+          }
+        }
+        return t('I found no public cameras for {place}.', { place: name });
+      }
       case 'sightings': {
         if (!myCams.length) return t('You have not added any cameras of your own yet. Add one under Layers, My cameras.');
         if (!myCams.some((c) => c.vision?.on)) return t('Object recognition is off on all your cameras. Turn on “Recognise objects” for a camera first.');
@@ -869,6 +920,38 @@ export function App({ saved, canSave }: { saved: Saved; canSave: boolean }) {
     mapRef.current?.flyTo(e.lon, e.lat, Math.max(view.zoom, e.layer === 'earthquakes' ? 6 : 5));
   };
 
+  // --- pinned cameras and the camera wall ---------------------------------
+  const pinnedIds = useMemo(() => new Set(pins.map((p) => p.id)), [pins]);
+  const togglePinFor = (c: Camera) => {
+    const was = pinnedIds.has(c.id);
+    if (!was && pins.length >= MAX_PINS) return;
+    setPins(togglePin(pins, c));
+    logEvent(was ? 'camera.unpin' : 'camera.pin', c.name);
+  };
+  const pinAll = (cams: Camera[]) => {
+    const next = pinMany(pins, cams);
+    const added = next.length - pins.length;
+    if (!added) return;
+    setPins(next);
+    logEvent('camera.pin', next.slice(-added).map((c) => c.name).join(', ').slice(0, 300));
+  };
+  const openWall = (query?: string) => {
+    setWallQuery(query === undefined ? undefined : { text: query, at: Date.now() });
+    setWallOpen(true);
+    setSelection(null);
+    logEvent('wall.open', query);
+  };
+  /** Go to a public camera and open its card. Road cameras switch their layer on. */
+  const pickCamera = (c: Camera) => {
+    if (!c.id.startsWith('wy-')) setLayers((l) => (l.cameras ? l : { ...l, cameras: true }));
+    mapRef.current?.flyTo(c.lon, c.lat, Math.max(view.zoom, 15));
+    select({ kind: 'camera', item: c });
+  };
+  const openSearch = (q = '') => {
+    setPaletteQuery(q);
+    setPaletteOpen(true);
+  };
+
   const onView = useCallback((v: View) => {
     setView(v);
     const hash = `#@${v.center[1].toFixed(3)},${v.center[0].toFixed(3)},${v.zoom.toFixed(2)}z`;
@@ -891,7 +974,13 @@ export function App({ saved, canSave }: { saved: Saved; canSave: boolean }) {
       const typing = (e.target as HTMLElement)?.closest('input, textarea, select, [contenteditable]');
       if ((e.key === 'k' && (e.metaKey || e.ctrlKey)) || (e.key === '/' && !typing)) {
         e.preventDefault();
+        setPaletteQuery('');
         setPaletteOpen(true);
+      } else if (e.key.toLowerCase() === 'w' && !typing && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        setWallOpen((o) => {
+          if (!o) logEvent('wall.open');
+          return !o;
+        });
       } else if (e.key.toLowerCase() === 'j' && (e.metaKey || e.ctrlKey)) {
         e.preventDefault();
         setAssistantOpen((o) => !o);
@@ -914,12 +1003,13 @@ export function App({ saved, canSave }: { saved: Saved; canSave: boolean }) {
         else if (alertsOpen) setAlertsOpen(false);
         else if (follow) setFollow(null);
         else if (assistantOpen) setAssistantOpen(false);
+        else if (wallOpen) setWallOpen(false);
         else setSelection(null);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [paletteOpen, settingsOpen, drawing, placing, alertsOpen, follow, assistantOpen, settings.voiceConsent]);
+  }, [paletteOpen, settingsOpen, drawing, placing, alertsOpen, follow, assistantOpen, wallOpen, settings.voiceConsent]);
 
   const locate = () => {
     navigator.geolocation?.getCurrentPosition(
@@ -979,6 +1069,13 @@ export function App({ saved, canSave }: { saved: Saved; canSave: boolean }) {
     });
     out.push({ id: 'world', label: t('Whole world'), group: t('Place'), run: () => mapRef.current?.flyTo(40, 20, 2) });
     out.push({ id: 'draw', label: t('Draw a watch area'), group: t('Action'), run: () => { setTab('areas'); setDrawing(true); } });
+    out.push({
+      id: 'wall',
+      label: pins.length ? t('Open the camera wall ({n} pinned)', { n: pins.length }) : t('Open the camera wall'),
+      group: t('Action'),
+      hint: 'W',
+      run: () => openWall(),
+    });
     out.push({ id: 'assistant', label: t('Ask {name}', { name: settings.assistantName }), group: t('Action'), hint: 'Ctrl J', run: () => setAssistantOpen(true) });
     out.push({ id: 'settings', label: t('Open settings'), group: t('Action'), hint: 'Ctrl ,', run: () => setSettingsOpen(true) });
     out.push({
@@ -995,7 +1092,51 @@ export function App({ saved, canSave }: { saved: Saved; canSave: boolean }) {
     });
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [allHazards, areas, layers, satellites, myCams, settings.projection, settings.countryLabels, settings.placeLabels, settings.otherLabels, config.data, lang]);
+  }, [allHazards, areas, layers, satellites, myCams, pins.length, settings.projection, settings.countryLabels, settings.placeLabels, settings.otherLabels, config.data, lang]);
+
+  // Cameras found as you type in the palette, each with a pin on its row.
+  const cameraSearch = (q: string): Command[] =>
+    searchCameras(catalog, q, 10).map((c) => {
+      const on = pinnedIds.has(c.id);
+      return {
+        id: `cam-${c.id}`,
+        label: c.name,
+        group: t('Camera'),
+        hint: c.live ? t('{place} · live', { place: c.region }) : c.region,
+        run: () => pickCamera(c),
+        secondary: {
+          label: on ? t('Take off the camera wall') : t('Pin to the camera wall'),
+          on,
+          disabled: !on && pins.length >= MAX_PINS,
+          run: () => togglePinFor(c),
+        },
+      };
+    });
+
+  // What the camera card shows around the selected camera.
+  const cameraExtras = useMemo<CameraExtras | undefined>(() => {
+    if (selection?.kind !== 'camera') return undefined;
+    const c = selection.item;
+    return {
+      pinned: (id) => pinnedIds.has(id),
+      pinCount: pins.length,
+      onPin: togglePinFor,
+      onPinMany: pinAll,
+      nearby: nearbyCameras(catalog, c, 15, 6),
+      events: nearbyEvents(allHazards, c.lat, c.lon, 250, 4),
+      news: newsOn ? nearbyNews(newsItems, c.lat, c.lon, 40, 4) : [],
+      loading: cameras.loading && catalog.length === 0,
+      onPick: (sel) => {
+        if (sel.kind === 'camera') pickCamera(sel.item);
+        else if (sel.kind === 'event') pickEvent(sel.item);
+        else if (sel.kind === 'news') pickNews(sel.item);
+        else select(sel);
+      },
+      onSearch: (q) => openSearch(q),
+      onWall: () => openWall(),
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selection, pins, pinnedIds, catalog, allHazards, newsItems, newsOn, cameras.loading, view.zoom]);
 
   const sources = health.data?.sources ?? [];
   const healthy = sources.filter((s) => s.state === 'live').length;
@@ -1235,9 +1376,9 @@ export function App({ saved, canSave }: { saved: Saved; canSave: boolean }) {
           <Logo className="brand-logo" title={t('Marsad, back to the whole world')} />
         </a>
 
-        <button type="button" className="search" onClick={() => setPaletteOpen(true)}>
+        <button type="button" className="search" onClick={() => openSearch()}>
           <Search size={16} aria-hidden="true" />
-          <span>{t('Go to a place, satellite or layer')}</span>
+          <span>{t('Go to a place, camera, satellite or layer')}</span>
           <kbd>/</kbd>
         </button>
 
@@ -1260,6 +1401,17 @@ export function App({ saved, canSave }: { saved: Saved; canSave: boolean }) {
             {layout !== 'narrow' && sources.length > 0 && (
               <span>{t('{live} of {all} live', { live: healthy, all: sources.length })}</span>
             )}
+          </button>
+          <button
+            type="button"
+            className={`icon-btn ${wallOpen ? 'is-on' : ''}`}
+            aria-pressed={wallOpen}
+            onClick={() => (wallOpen ? setWallOpen(false) : openWall())}
+            aria-label={pins.length ? t('Camera wall, {n} pinned', { n: pins.length }) : t('Camera wall')}
+            title={t('Camera wall (W)')}
+          >
+            <LayoutGrid size={18} aria-hidden="true" />
+            {pins.length > 0 && <span className="badge quiet">{pins.length}</span>}
           </button>
           <div className="pop-wrap">
             <button
@@ -1443,8 +1595,32 @@ export function App({ saved, canSave }: { saved: Saved; canSave: boolean }) {
             )}
           </div>
 
-          {selection && layout !== 'narrow' && (
-            <Detail key={selectionId(selection)} sel={selection} now={now} onClose={() => setSelection(null)} />
+          {wallOpen && (
+            <CameraWall
+              pins={pins}
+              catalog={catalog}
+              catalogLoading={cameras.loading}
+              size={settings.wallSize}
+              now={now}
+              query={wallQuery?.text}
+              queryAt={wallQuery?.at}
+              onSize={(s) => setSetting('wallSize', s)}
+              onToggle={togglePinFor}
+              onMove={(id, to) => setPins((p) => movePin(p, id, to))}
+              onClear={() => {
+                setPins([]);
+                logEvent('camera.pins.clear', String(pins.length));
+              }}
+              onShow={(c) => {
+                setWallOpen(false);
+                pickCamera(c);
+              }}
+              onClose={() => setWallOpen(false)}
+            />
+          )}
+
+          {selection && layout !== 'narrow' && !wallOpen && (
+            <Detail key={selectionId(selection)} sel={selection} now={now} camera={cameraExtras} onClose={() => setSelection(null)} />
           )}
 
           <p className="credit" dir="ltr" lang="en">
@@ -1546,7 +1722,7 @@ export function App({ saved, canSave }: { saved: Saved; canSave: boolean }) {
               else setSheetOpen((o) => !o);
             }}
           />
-          {selection ? <Detail key={selectionId(selection)} sel={selection} now={now} onClose={() => setSelection(null)} /> : tabbed}
+          {selection ? <Detail key={selectionId(selection)} sel={selection} now={now} camera={cameraExtras} onClose={() => setSelection(null)} /> : tabbed}
         </div>
       )}
 
@@ -1567,7 +1743,15 @@ export function App({ saved, canSave }: { saved: Saved; canSave: boolean }) {
         />
       </footer>
 
-      {paletteOpen && <Palette commands={commands} onClose={() => setPaletteOpen(false)} />}
+      {paletteOpen && (
+        <Palette
+          commands={commands}
+          initial={paletteQuery}
+          search={cameraSearch}
+          searchNote={cameras.loading && catalog.length === 0 ? t('Loading the camera list…') : undefined}
+          onClose={() => setPaletteOpen(false)}
+        />
+      )}
       {settingsOpen && (
         <SettingsPanel
           settings={settings}

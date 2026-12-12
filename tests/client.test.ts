@@ -232,6 +232,12 @@ describe('assistant commands', () => {
     ['zoom in', { kind: 'zoom', dir: 1 }],
     ['space weather', { kind: 'spaceWeather' }],
     ['lock it', { kind: 'lock' }],
+    ['open the camera wall', { kind: 'wall' }],
+    ['show me cameras in London', { kind: 'wall', query: 'london' }],
+    ['traffic cameras near Times Square please', { kind: 'wall', query: 'times square' }],
+    ['اعرض جدار الكاميرات', { kind: 'wall' }],
+    ['اعرض الكاميرات في دبي', { kind: 'wall', query: 'دبي' }],
+    ['show cameras', { kind: 'layer', layer: 'cameras', on: true }],
   ];
   for (const [text, want] of cases) {
     it(`understands “${text}”`, () => {

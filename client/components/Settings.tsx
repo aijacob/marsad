@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { BellRing, Download, KeyRound, Languages, Lock, MonitorDown, RotateCcw, ShieldCheck, Trash2, Upload, X } from 'lucide-react';
 import { ACCENTS, DEFAULT_SETTINGS, type Accent, type MapStyleId, type Settings as S } from '../lib/settings';
 import { makeBackup, passphraseProblem, readBackup } from '../lib/crypto';
+import { KEY_RE, KEY_SOURCES, maskKey, type ApiKeys, type KeySource } from '../lib/apikeys';
 import { logEvent } from '../lib/activity';
 import { ActivityLog } from './ActivityLog';
 import { currentLang, t } from '../lib/i18n';
@@ -28,6 +29,11 @@ interface Props {
   /** the server's push key, or null when it does not send alerts */
   pushKey: string | null;
   shipsAvailable: boolean;
+  /** the person's own API keys, kept encrypted in this browser */
+  apiKeys: ApiKeys;
+  /** what each source said about the person's key, if anything went wrong */
+  keyErrors: Partial<Record<KeySource, string>>;
+  onApiKeys(next: ApiKeys): void;
   onChange(next: S): void;
   onClose(): void;
   onRestore(data: Record<string, unknown>): void;
@@ -211,6 +217,97 @@ function DeviceAlerts({ s, pushKey, set }: { s: S; pushKey: string | null; set<K
           {note.text}
         </p>
       )}
+    </section>
+  );
+}
+
+/**
+ * The person's own API keys. A saved key is only ever shown masked. Keys are
+ * kept in the encrypted store in this browser and sent only with this
+ * person's own requests; the server uses them for that request and keeps
+ * nothing.
+ */
+function OwnKeys({ keys, errors, onChange }: { keys: ApiKeys; errors: Partial<Record<KeySource, string>>; onChange(next: ApiKeys): void }) {
+  const [draft, setDraft] = useState<Partial<Record<KeySource, string>>>({});
+  const [bad, setBad] = useState<KeySource | null>(null);
+  const save = (id: KeySource) => {
+    const v = (draft[id] ?? '').trim();
+    if (!KEY_RE.test(v)) {
+      setBad(id);
+      return;
+    }
+    setBad(null);
+    setDraft((d) => ({ ...d, [id]: '' }));
+    onChange({ ...keys, [id]: v });
+    logEvent('apikey.add', id);
+  };
+  const remove = (id: KeySource) => {
+    const next = { ...keys };
+    delete next[id];
+    onChange(next);
+    logEvent('apikey.remove', id);
+  };
+  return (
+    <section aria-labelledby="own-keys-title">
+      <h3 id="own-keys-title">{t('Your API keys')}</h3>
+      <p className="fine tight">
+        {t('Add your own free keys to unlock more cameras. They are encrypted in this browser and sent only with your own requests; this server uses them for that request and keeps nothing. Nobody else uses your keys, and you never use anyone else’s.')}
+      </p>
+      <ul className="own-keys">
+        {KEY_SOURCES.map((src) => {
+          const have = keys[src.id];
+          const err = errors[src.id];
+          return (
+            <li key={src.id} className="own-key">
+              <div className="own-key-head">
+                <span className="own-key-name">{src.name}</span>
+                <span className="soft">{t(src.what)}</span>
+              </div>
+              {have ? (
+                <div className="own-key-row">
+                  <code aria-label={t('Saved key, partly hidden')}>{maskKey(have)}</code>
+                  <span className={`own-key-state ${err ? 'is-warn' : ''}`}>{err ? err : t('Saved, encrypted on this device')}</span>
+                  <button type="button" className="btn small" onClick={() => remove(src.id)}>
+                    {t('Remove')}
+                  </button>
+                </div>
+              ) : (
+                <form
+                  className="own-key-row"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    save(src.id);
+                  }}
+                >
+                  <input
+                    type="password"
+                    autoComplete="off"
+                    spellCheck={false}
+                    maxLength={128}
+                    aria-label={t('{name} key', { name: src.name })}
+                    placeholder={t('Paste your key')}
+                    value={draft[src.id] ?? ''}
+                    onChange={(e) => setDraft((d) => ({ ...d, [src.id]: e.target.value }))}
+                  />
+                  <button type="submit" className="btn small" disabled={!(draft[src.id] ?? '').trim()}>
+                    {t('Save')}
+                  </button>
+                </form>
+              )}
+              {bad === src.id && <p className="field-error">{t('That does not look like a key: 16 to 128 letters, digits, - or _.')}</p>}
+              {!have && (
+                <p className="fine tight">
+                  <a href={src.get} target="_blank" rel="noopener noreferrer">
+                    {t('Get a free key')}
+                  </a>
+                  {' · '}
+                  {t(src.how)}
+                </p>
+              )}
+            </li>
+          );
+        })}
+      </ul>
     </section>
   );
 }
@@ -555,6 +652,8 @@ export function SettingsPanel(p: Props) {
               <RotateCcw size={14} aria-hidden="true" /> {t('Reset all settings')}
             </button>
           </section>
+
+          <OwnKeys keys={p.apiKeys} errors={p.keyErrors} onChange={p.onApiKeys} />
 
           <section>
             <h3>{t('Privacy and encryption')}</h3>

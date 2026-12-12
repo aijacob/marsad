@@ -1,3 +1,4 @@
+import { apiKeys, cameraKeyHeaders } from './apikeys';
 import type { GeoImage } from '../../shared/geo';
 import type {
   Aircraft,
@@ -20,6 +21,8 @@ export interface ServerConfig {
   news: boolean;
   /** Windy webcams, when the server has a key */
   webcams?: boolean;
+  /** sources a person can unlock with their own keys */
+  ownKeys?: string[];
   /** VAPID public key when the server sends push alerts, otherwise null */
   push: string | null;
 }
@@ -33,13 +36,13 @@ export class ApiError extends Error {
   }
 }
 
-async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
+async function get<T>(path: string, signal?: AbortSignal, extra: Record<string, string> = {}): Promise<T> {
   const res = await fetch(path, {
     signal,
     credentials: 'omit',
     cache: 'no-cache',
     referrerPolicy: 'no-referrer',
-    headers: { accept: 'application/json' },
+    headers: { accept: 'application/json', ...extra },
   });
   const type = res.headers.get('content-type') ?? '';
   if (!type.startsWith('application/json')) throw new ApiError('The server sent something unexpected', res.status);
@@ -82,10 +85,14 @@ export const api = {
       s,
     );
   },
+  /** Windy webcams in a box, with the person's own Windy key when they have added one. */
   webcams: (box: [number, number, number, number], s?: AbortSignal) => {
     const [w, so, e, n] = box.map((v) => v.toFixed(3));
-    return get<LayerResponse<Camera> & { partial?: boolean }>(`/api/webcams?w=${w}&s=${so}&e=${e}&n=${n}`, s);
+    const key = apiKeys().windy;
+    return get<LayerResponse<Camera> & { partial?: boolean }>(`/api/webcams?w=${w}&s=${so}&e=${e}&n=${n}`, s, key ? { 'x-windy-key': key } : {});
   },
+  /** Road cameras unlocked with the person's own 511 and QLDTraffic keys. */
+  ownCameras: (s?: AbortSignal) => get<{ items: Camera[]; errors: Record<string, string> }>('/api/cameras/own', s, cameraKeyHeaders()),
 };
 
 /** Push sign-up calls. The body is the browser's own subscription. */

@@ -68,6 +68,7 @@ export const UPSTREAM_HOSTS = new Set([
   'www.qldtraffic.qld.gov.au',
   'api.windy.com', // Windy webcams, only with the operator's key
   'images-webcams.windy.com',
+  'imgproxy.windy.com', // Windy's current picture host
   // live satellite imagery: which image is newest
   'gibs.earthdata.nasa.gov',
   'view.eumetsat.int',

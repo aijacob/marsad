@@ -3,7 +3,8 @@ import { z } from 'zod';
 import type { Camera } from '../../shared/types.js';
 import { cleanText, finite, safeId } from '../sanitize.js';
 import { checkUrl, located, type CameraRecord, type Provider } from './camera-kit.js';
-import { MORE_PROVIDERS, MORE_ID } from './cameras-more.js';
+import { MORE_PROVIDERS, MORE_ID, VISITOR_KEY_SOURCES, CAMERA_KEY } from './cameras-more.js';
+import { createHash } from 'node:crypto';
 import { renewWindyImage, windyRecord } from './windy.js';
 
 export type { CameraRecord } from './camera-kit.js';
@@ -488,6 +489,62 @@ export const cameras: SourceDef<Camera> = {
   },
 };
 
+// --- cameras a visitor unlocks with their own keys ---------------------------------
+// The visitor's key goes with their request, is used once for that publisher
+// and never stored or logged. Catalogues are cached per key (by its hash) for
+// six hours, so a key's cameras are only ever returned to whoever holds it.
+// Records are remembered by id so pictures, which are public, can be served.
+
+const VISITOR_TTL = 6 * 3600_000;
+const visitorCatalogues = new Map<string, { at: number; items: CameraRecord[] }>();
+const visitorPending = new Map<string, Promise<CameraRecord[]>>();
+const visitorRecords = new Map<string, { rec: CameraRecord; at: number }>();
+
+export const visitorSourceIds = Object.keys(VISITOR_KEY_SOURCES);
+
+export async function camerasWithKeys(keys: Record<string, string>): Promise<{ items: Camera[]; errors: Record<string, string> }> {
+  const now = Date.now();
+  for (const [k, v] of visitorCatalogues) if (now - v.at > VISITOR_TTL) visitorCatalogues.delete(k);
+  for (const [k, v] of visitorRecords) if (now - v.at > 2 * VISITOR_TTL) visitorRecords.delete(k);
+  const items: Camera[] = [];
+  const errors: Record<string, string> = {};
+  await Promise.all(
+    Object.entries(keys).map(async ([source, key]) => {
+      const src = VISITOR_KEY_SOURCES[source];
+      if (!src || !CAMERA_KEY.test(key)) {
+        errors[source] = 'That key does not look right';
+        return;
+      }
+      const cacheKey = `${source}:${createHash('sha256').update(key).digest('hex')}`;
+      try {
+        let list = visitorCatalogues.get(cacheKey)?.items;
+        if (!list) {
+          let job = visitorPending.get(cacheKey);
+          if (!job) {
+            job = src.load(key).then((r) => r.items);
+            visitorPending.set(cacheKey, job);
+          }
+          try {
+            list = await job;
+          } finally {
+            visitorPending.delete(cacheKey);
+          }
+          if (visitorCatalogues.size > 500) visitorCatalogues.delete(visitorCatalogues.keys().next().value as string);
+          visitorCatalogues.set(cacheKey, { at: Date.now(), items: list });
+        }
+        for (const rec of list) {
+          visitorRecords.set(rec.id, { rec, at: Date.now() });
+          const { imageUrl: _i, streamUrl: _s, maxAge: _m, reencode: _r, ...camera } = rec;
+          items.push(camera);
+        }
+      } catch (err) {
+        errors[source] = err instanceof UpstreamError && err.kind === 'http' ? `${src.publisher} refused the key or is not answering` : `${src.publisher} is not answering right now`;
+      }
+    }),
+  );
+  return { items, errors };
+}
+
 // --- image proxy -----------------------------------------------------------
 
 const JPEG = [0xff, 0xd8, 0xff];
@@ -508,10 +565,12 @@ export function isCameraId(id: string): boolean {
 }
 
 export function hasCamera(id: string): boolean {
-  return records.has(id) || Boolean(windyRecord(id));
+  return records.has(id) || visitorRecords.has(id) || Boolean(windyRecord(id));
 }
 
 export function cameraRecord(id: string): CameraRecord | undefined {
+  const v = visitorRecords.get(id);
+  if (v && !records.has(id)) return v.rec;
   return records.get(id) ?? windyRecord(id);
 }
 

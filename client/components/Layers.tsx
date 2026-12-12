@@ -75,7 +75,7 @@ export const LAYER_INFO: LayerInfo[] = [
   { key: 'live', name: 'Live satellite', source: 'geo', hint: 'Five weather satellites, pictures from the last hour or so', group: 'Sky' },
   { key: 'imagery', name: 'Satellite imagery', hint: 'NASA VIIRS, yesterday', group: 'Sky' },
   { key: 'cameras', name: 'Road cameras', source: 'cams', hint: 'Europe, the Americas, Asia, Australia and New Zealand; live video in California, Delaware and Maryland', group: 'Cameras' },
-  { key: 'webcams', name: 'Webcams', source: 'windy', hint: 'Windy.com webcams worldwide, including the Middle East; zoom in to load', group: 'Cameras' },
+  { key: 'webcams', name: 'Webcams', source: 'windy', hint: 'Windy.com webcams worldwide, strongest in Asia and Europe; zoom in to load', group: 'Cameras' },
   { key: 'mycams', name: 'My cameras', hint: 'Your own, added below', group: 'Cameras' },
 ];
 
@@ -104,7 +104,7 @@ export function Layers({ layers, counts, health, zoom, hidden = [], notes = {}, 
         if (on && notes[l.key]) note = notes[l.key];
         if (on && l.key === 'aircraft' && zoom < 5) note = t('Zoom in further to load aircraft');
         if (on && l.key === 'cameras' && zoom < 8) note = t('Zoom in on a covered city to see them');
-        if (on && l.key === 'webcams' && zoom < 6) note = t('Zoom in on a region to load webcams');
+        if (on && l.key === 'webcams' && zoom < 6 && !notes.webcams) note = t('Zoom in on a region to load webcams');
         if (on && l.key === 'ships' && zoom < 3) note = t('Zoom in on the Baltic or Norway to see each ship');
         return (
           <li key={l.key}>

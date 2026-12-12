@@ -19,6 +19,7 @@ import { PLACES, REGIONS } from './places';
 import { Areas } from './components/Areas';
 import { Detail, type CameraExtras } from './components/Detail';
 import { CameraWall } from './components/CameraWall';
+import { isApiKeys, setApiKeys, type ApiKeys, type KeySource } from './lib/apikeys';
 import { isPinList, kmBetween, MAX_PINS, movePin, nearbyCameras, nearbyEvents, nearbyNews, pinMany, searchCameras, togglePin, type PinnedCamera } from './lib/pins';
 import { Feed } from './components/Feed';
 import { Fresh } from './components/Fresh';
@@ -108,6 +109,9 @@ export function App({ saved, canSave }: { saved: Saved; canSave: boolean }) {
   const [seen, setSeen] = useState<Set<string>>(() => new Set(saved.seen));
   const [myCams, setMyCams] = useState<MyCamera[]>(saved.mycams);
   const [pins, setPins] = useState<PinnedCamera[]>(saved.pins);
+  const [ownKeys, setOwnKeys] = useState<ApiKeys>(saved.apikeys);
+  // The request helpers read the keys directly; set them before anything polls.
+  setApiKeys(ownKeys);
 
   const prefs = useMemo(
     () => ({ settings, layers, range, minSeverity, inViewOnly, notify: notifyOn }),
@@ -128,6 +132,9 @@ export function App({ saved, canSave }: { saved: Saved; canSave: boolean }) {
   useEffect(() => {
     if (mounted.current && canSave) vault.put('pins', pins);
   }, [pins, canSave]);
+  useEffect(() => {
+    if (mounted.current && canSave) vault.put('apikeys', ownKeys);
+  }, [ownKeys, canSave]);
   useEffect(() => {
     mounted.current = true;
   }, []);
@@ -269,7 +276,8 @@ export function App({ saved, canSave }: { saved: Saved; canSave: boolean }) {
   const aircraft = usePoll((sig) => api.aircraft(aircraftBox!, sig), 15_000, aircraftBox !== null, aircraftBox?.join(','));
 
   // Windy webcams: loaded for the area in view once zoomed in to a region.
-  const webcamsOn = layers.webcams && config.data?.webcams === true;
+  const webcamsAvailable = config.data?.webcams === true || Boolean(ownKeys.windy);
+  const webcamsOn = layers.webcams && webcamsAvailable;
   const webcamBox = useMemo<Box | null>(() => {
     if (!webcamsOn || view.zoom < 6) return null;
     const [w, s, e, n] = view.bounds;
@@ -285,18 +293,27 @@ export function App({ saved, canSave }: { saved: Saved; canSave: boolean }) {
       i % 2 ? Math.max(-90, Math.min(90, v)) : Math.max(-180, Math.min(180, v)),
     ) as Box;
   }, [webcamsOn, view]);
-  const webcams = usePoll((sig) => api.webcams(webcamBox!, sig), 5 * 60_000, webcamBox !== null, webcamBox?.join(','));
+  const webcams = usePoll((sig) => api.webcams(webcamBox!, sig), 5 * 60_000, webcamBox !== null, `${webcamBox?.join(',')}|${ownKeys.windy ? ownKeys.windy.slice(-6) : 'shared'}`);
+  // Road cameras the person unlocked with their own 511 or QLDTraffic keys.
+  const cameraKeySig = (['on', 'ab', 'ak', 'id', 'qld'] as const).map((k) => (ownKeys[k] ? `${k}:${ownKeys[k]!.slice(-6)}` : '')).join('|');
+  const hasCameraKeys = cameraKeySig.replace(/\|/g, '') !== '';
+  const ownCams = usePoll(api.ownCameras, 30 * 60_000, hasCameraKeys && (layers.cameras || paletteOpen || wallOpen || selection?.kind === 'camera'), cameraKeySig);
   const shownCameras = useMemo<Camera[]>(
-    () => [...(layers.cameras ? (cameras.data?.items ?? []) : []), ...(webcamBox ? (webcams.data?.items ?? []) : [])],
-    [layers.cameras, cameras.data, webcamBox, webcams.data],
+    () => [
+      ...(layers.cameras ? (cameras.data?.items ?? []) : []),
+      ...(layers.cameras && hasCameraKeys ? (ownCams.data?.items ?? []) : []),
+      ...(webcamBox ? (webcams.data?.items ?? []) : []),
+    ],
+    [layers.cameras, cameras.data, hasCameraKeys, ownCams.data, webcamBox, webcams.data],
   );
 
   // Every public camera this browser knows about, for search and "nearby".
   const catalog = useMemo<Camera[]>(() => {
     const road = cameras.data?.items ?? [];
+    const own = hasCameraKeys ? (ownCams.data?.items ?? []) : [];
     const wy = webcams.data?.items ?? [];
-    return wy.length ? [...road, ...wy] : road;
-  }, [cameras.data, webcams.data]);
+    return own.length || wy.length ? [...road, ...own, ...wy] : road;
+  }, [cameras.data, hasCameraKeys, ownCams.data, webcams.data]);
 
   const healthMap = useMemo(() => {
     const m = new Map<SourceId, SourceHealth>();
@@ -535,6 +552,7 @@ export function App({ saved, canSave }: { saved: Saved; canSave: boolean }) {
     if (isWatchAreaList(data.areas)) setAreas(data.areas);
     if (isMyCameraList(data.mycams)) setMyCams(data.mycams);
     if (isPinList(data.pins)) setPins(data.pins);
+    if (isApiKeys(data.apikeys)) setOwnKeys(data.apikeys);
     vision.replace(data);
     if (isStringList(data.seen)) {
       setSeen(new Set(data.seen));
@@ -1048,7 +1066,7 @@ export function App({ saved, canSave }: { saved: Saved; canSave: boolean }) {
     for (const l of LAYER_INFO) {
       if (l.key === 'radar' && config.data?.radar !== true) continue;
       if (l.key === 'ships' && config.data?.ships !== true) continue;
-      if (l.key === 'webcams' && config.data?.webcams !== true) continue;
+      if (l.key === 'webcams' && !webcamsAvailable) continue;
       out.push({
         id: `layer-${l.key}`,
         label: layers[l.key] ? t('Hide {layer}', { layer: t(l.name).toLowerCase() }) : t('Show {layer}', { layer: t(l.name).toLowerCase() }),
@@ -1206,11 +1224,13 @@ export function App({ saved, canSave }: { saved: Saved; canSave: boolean }) {
           ...(radarEnabled ? [] : (['radar'] as const)),
           ...(config.data?.ships ? [] : (['ships'] as const)),
           ...(newsOn ? [] : (['news'] as const)),
-          ...(config.data?.webcams ? [] : (['webcams'] as const)),
         ]}
         layers={layers}
         counts={counts}
-        notes={liveNote ? { live: liveNote } : undefined}
+        notes={{
+          ...(liveNote ? { live: liveNote } : {}),
+          ...(!webcamsAvailable ? { webcams: t('Add your own Windy key in Settings to see webcams') } : webcams.error && layers.webcams ? { webcams: webcams.error } : {}),
+        }}
         health={healthMap}
         zoom={view.zoom}
         onToggle={(k) => setLayers((s) => sanitizeLayers({ ...s, [k]: !s[k] }))}
@@ -1760,6 +1780,12 @@ export function App({ saved, canSave }: { saved: Saved; canSave: boolean }) {
           vaultReason={vault.reason}
           pushKey={config.data?.push ?? null}
           shipsAvailable={config.data?.ships === true}
+          apiKeys={ownKeys}
+          keyErrors={{
+            ...((ownCams.data?.errors ?? {}) as Partial<Record<KeySource, string>>),
+            ...(ownKeys.windy && webcams.error ? { windy: webcams.error } : {}),
+          }}
+          onApiKeys={setOwnKeys}
           onChange={(s) => setSettings(sanitizeSettings(s))}
           onClose={() => setSettingsOpen(false)}
           onRestore={restore}

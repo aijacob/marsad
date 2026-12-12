@@ -7,6 +7,7 @@ import { LAYER_INFO } from '../client/components/Layers';
 import { SHIP_KIND } from '../client/components/Detail';
 import { KIND_LABEL } from '../client/lib/mycams';
 import { LOG_LABEL } from '../client/components/ActivityLog';
+import { KEY_SOURCES } from '../client/lib/apikeys';
 import { ACCENTS } from '../client/lib/settings';
 import { SEVERITY_LABEL } from '../client/lib/format';
 import { parse } from '../client/lib/assistant/intents';
@@ -40,6 +41,7 @@ function tableKeys(): string[] {
     ...Object.values(SHIP_KIND),
     ...Object.values(KIND_LABEL),
     ...Object.values(LOG_LABEL),
+    ...KEY_SOURCES.flatMap((k) => [k.what, k.how]),
     ...Object.values(ACCENTS).map((a) => a.label),
     ...SEVERITY_LABEL,
   ];

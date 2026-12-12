@@ -11,8 +11,8 @@ import { NO_AUDIT, type Audit } from './audit.js';
 import { allowedEndpoint, alertFor, subscriptionId, validAuth, validClientKey, type Deliver, type PushStore, type Vapid } from './push.js';
 import type { SourceStore } from './store.js';
 import { aircraftInBox } from './sources/aircraft.js';
-import { cameraImage, cameraRecord, hasCamera, isCameraId, stillType } from './sources/cameras.js';
-import { webcamsInBox } from './sources/windy.js';
+import { cameraImage, cameraRecord, camerasWithKeys, hasCamera, isCameraId, stillType, visitorSourceIds } from './sources/cameras.js';
+import { WINDY_KEY, webcamsInBox } from './sources/windy.js';
 import { LiveBusy, livePlaylist, liveSegment, isSegmentName } from './live.js';
 import { currentImage, GeoBusy, geoTile, tileInBand } from './geotiles.js';
 import { UpstreamError } from './upstream.js';
@@ -181,6 +181,8 @@ export function createApp({ config, store, staticRoot, push = null, audit = NO_A
         ships: store.has('ais'),
         news: store.has('news'),
         webcams: store.has('windy'),
+        // Sources a visitor can unlock with their own API keys, kept in their browser.
+        ownKeys: ['windy', ...visitorSourceIds],
         push: push ? push.vapid.publicKey : null,
       },
       200,
@@ -217,21 +219,41 @@ export function createApp({ config, store, staticRoot, push = null, audit = NO_A
   });
 
   // Windy webcams in a map area: small boxes only, so a few requests cover it.
+  // A visitor's own Windy key comes in a header, is used only for their own
+  // request, and is never stored or logged.
   app.get('/api/webcams', limit('aircraft', config.RATE_LIMIT_AIRCRAFT), async (c) => {
-    if (!store.has('windy')) return c.json({ error: 'Webcams are switched off on this server' }, 404);
+    const own = c.req.header('x-windy-key');
+    if (own !== undefined && !WINDY_KEY.test(own)) return c.json({ error: 'That Windy key does not look right' }, 400);
+    const shared = store.has('windy');
+    if (!own && !shared) return c.json({ error: 'Add your own Windy key in Settings to see webcams' }, 404);
     const q = BoxQuery.safeParse(c.req.query());
     if (!q.success) return c.json({ error: q.error.issues[0]?.message ?? 'Invalid box' }, 400);
     const { w, s, e, n } = q.data;
     if (e - w > 12 || n - s > 9) return c.json({ error: 'box is too large, zoom in' }, 400);
     try {
-      const { items, partial } = await webcamsInBox(w, s, e, n);
-      store.report('windy', true, items.length);
-      return c.json({ source: store.health('windy'), items, partial }, 200, { 'Cache-Control': 'private, no-store' });
+      const { items, partial } = await webcamsInBox(w, s, e, n, own);
+      // Only the shared key's results count towards this server's health.
+      if (!own && shared) store.report('windy', true, items.length);
+      return c.json({ source: shared && !own ? store.health('windy') : undefined, items, partial }, 200, { 'Cache-Control': 'private, no-store' });
     } catch (err) {
       const message = err instanceof UpstreamError ? err.message : 'refresh failed';
-      store.report('windy', false, 0, message);
-      return c.json({ error: 'Webcams are unavailable right now', source: store.health('windy') }, 502);
+      if (!own && shared) store.report('windy', false, 0, message);
+      return c.json({ error: own ? 'Windy refused your key or is not answering' : 'Webcams are unavailable right now' }, 502);
     }
+  });
+
+  // Road cameras a visitor unlocks with their own keys (511 services,
+  // QLDTraffic). Keys come in x-camera-key-<source> headers and are used only
+  // for this request; the answer is private to this visitor.
+  app.get('/api/cameras/own', limit('aircraft', config.RATE_LIMIT_AIRCRAFT), async (c) => {
+    const keys: Record<string, string> = {};
+    for (const source of visitorSourceIds) {
+      const v = c.req.header(`x-camera-key-${source}`);
+      if (v !== undefined) keys[source] = v.slice(0, 200);
+    }
+    if (!Object.keys(keys).length) return c.json({ items: [], errors: {} }, 200, { 'Cache-Control': 'private, no-store' });
+    const r = await camerasWithKeys(keys);
+    return c.json(r, 200, { 'Cache-Control': 'private, no-store' });
   });
 
   app.get('/api/cameras/:file', limit('images', config.RATE_LIMIT_IMAGES), async (c) => {

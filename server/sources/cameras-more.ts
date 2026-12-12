@@ -977,17 +977,28 @@ export function parseIbi(raw: unknown, o: { prefix: string; host: string; region
   return { items, rejected };
 }
 
-function ibiProvider(prefix: string, host: string, region: string, publisher: string, key: () => string | undefined): Provider {
+const IBI: Record<string, { host: string; region: string; publisher: string }> = {
+  on: { host: '511on.ca', region: 'Ontario', publisher: 'Ontario 511' },
+  ab: { host: '511.alberta.ca', region: 'Alberta', publisher: '511 Alberta' },
+  ak: { host: '511.alaska.gov', region: 'Alaska', publisher: 'Alaska 511' },
+  id: { host: '511.idaho.gov', region: 'Idaho', publisher: 'Idaho 511' },
+};
+
+async function loadIbi(prefix: string, key: string) {
+  const o = IBI[prefix];
+  const raw = await fetchJson(`https://${o.host}/api/v2/get/cameras?key=${encodeURIComponent(key)}&format=json`, { maxBytes: 8 * 1024 * 1024, timeoutMs: 30_000 });
+  return parseIbi(raw, { prefix, ...o });
+}
+
+function ibiProvider(prefix: string, key: () => string | undefined): Provider {
   return {
     key: prefix,
-    publisher,
+    publisher: IBI[prefix].publisher,
     ttl: 6 * 3600_000,
     enabled: () => Boolean(key()),
     load: async () => {
       const k = key();
-      if (!k) return { items: [], rejected: 0 };
-      const raw = await fetchJson(`https://${host}/api/v2/get/cameras?key=${encodeURIComponent(k)}&format=json`, { maxBytes: 8 * 1024 * 1024, timeoutMs: 30_000 });
-      return parseIbi(raw, { prefix, host, region, publisher });
+      return k ? loadIbi(prefix, k) : { items: [], rejected: 0 };
     },
   };
 }
@@ -1059,14 +1070,28 @@ const queensland: Provider = {
   enabled: () => Boolean(keys.queensland),
   load: async () => {
     const k = keys.queensland;
-    if (!k) return { items: [], rejected: 0 };
-    return parseQueensland(await fetchJson(`https://api.qldtraffic.qld.gov.au/v1/webcams?apikey=${encodeURIComponent(k)}`, { maxBytes: 4 * 1024 * 1024, timeoutMs: 30_000 }));
+    return k ? loadQueensland(k) : { items: [], rejected: 0 };
   },
 };
-const ontario = ibiProvider('on', '511on.ca', 'Ontario', 'Ontario 511', () => keys.ontario);
-const alberta = ibiProvider('ab', '511.alberta.ca', 'Alberta', '511 Alberta', () => keys.alberta);
-const alaska = ibiProvider('ak', '511.alaska.gov', 'Alaska', 'Alaska 511', () => keys.alaska);
-const idaho = ibiProvider('id', '511.idaho.gov', 'Idaho', 'Idaho 511', () => keys.idaho);
+
+async function loadQueensland(key: string) {
+  return parseQueensland(await fetchJson(`https://api.qldtraffic.qld.gov.au/v1/webcams?apikey=${encodeURIComponent(key)}`, { maxBytes: 4 * 1024 * 1024, timeoutMs: 30_000 }));
+}
+
+/** Camera sources a visitor can unlock with their own key, by id prefix. */
+export const VISITOR_KEY_SOURCES: Record<string, { publisher: string; load(key: string): Promise<{ items: CameraRecord[]; rejected: number }> }> = {
+  on: { publisher: 'Ontario 511', load: (k) => loadIbi('on', k) },
+  ab: { publisher: '511 Alberta', load: (k) => loadIbi('ab', k) },
+  ak: { publisher: 'Alaska 511', load: (k) => loadIbi('ak', k) },
+  id: { publisher: 'Idaho 511', load: (k) => loadIbi('id', k) },
+  qld: { publisher: 'QLDTraffic (TMR)', load: loadQueensland },
+};
+/** Every camera key has this shape. */
+export const CAMERA_KEY = /^[A-Za-z0-9_-]{16,128}$/;
+const ontario = ibiProvider('on', () => keys.ontario);
+const alberta = ibiProvider('ab', () => keys.alberta);
+const alaska = ibiProvider('ak', () => keys.alaska);
+const idaho = ibiProvider('id', () => keys.idaho);
 
 export const MORE_PROVIDERS: Provider[] = [spain, nyc, washington, iowa, iceland, toronto, newZealand, delaware, lithuania, austin, calgary, seattle, oregon, maryland, ontario, alberta, alaska, idaho, queensland];
 

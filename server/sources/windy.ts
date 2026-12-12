@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import type { Camera } from '../../shared/types.js';
 import { cleanText } from '../sanitize.js';
@@ -13,10 +14,15 @@ import { checkUrl, located, type CameraRecord } from './camera-kit.js';
 //
 // Free keys get image addresses that stop working after ten minutes, so
 // webcams are asked for by map area when someone zooms in, kept for eight
-// minutes, and an expired picture is renewed by webcam id. The key stays on
-// this server. As with every other camera, the browser asks this server for
-// a picture by id, and the server only fetches addresses Windy gave it, on
-// Windy's own image host.
+// minutes, and an expired picture is renewed by webcam id. As with every
+// other camera, the browser asks this server for a picture by id, and the
+// server only fetches addresses Windy gave it, on Windy's own image hosts.
+//
+// Keys. The operator's key (WINDY_WEBCAMS_KEY) serves every visitor. A
+// visitor can instead bring their own key, sent with their own requests in
+// a header: it is used only for those requests, never written down, never
+// logged, and gets its own cache and hourly budget, so what one person's key
+// found is never served to anyone else and nobody spends anyone else's quota.
 
 const API = 'https://api.windy.com/webcams/api/v3/webcams';
 const CELL = 3; // degrees
@@ -26,12 +32,45 @@ const MAX_CELLS = 9;
 const MAX_CACHED_CELLS = 400;
 const HOURLY_BUDGET = 600; // requests to Windy per hour, at most
 
-let key: string | undefined;
+export const WINDY_KEY = /^[A-Za-z0-9_-]{16,128}$/;
+const MAX_USER_KEYS = 200;
+const USER_IDLE = 3600_000;
+
+interface Ctx {
+  key: string;
+  cells: Map<string, { at: number; ids: string[] }>;
+  pending: Map<string, Promise<string[]>>;
+  spent: number[];
+  usedAt: number;
+}
+const newCtx = (key: string): Ctx => ({ key, cells: new Map(), pending: new Map(), spent: [], usedAt: Date.now() });
+
+let operator: Ctx | undefined;
+const visitors = new Map<string, Ctx>();
+
 /** Set the operator's Windy Webcams API key (validated in config). */
 export function setWindyKey(k: string | undefined): void {
-  key = k;
+  operator = k ? newCtx(k) : undefined;
 }
-export const windyEnabled = () => Boolean(key);
+/** Whether the server itself has a key, so webcams work for everyone. */
+export const windyEnabled = () => Boolean(operator);
+
+/** The context for a visitor's own key: found by a hash, so the key itself is not a map key. */
+function visitorCtx(key: string, now = Date.now()): Ctx {
+  const id = createHash('sha256').update(key).digest('hex');
+  for (const [k, c] of visitors) if (now - c.usedAt > USER_IDLE) visitors.delete(k);
+  let ctx = visitors.get(id);
+  if (!ctx) {
+    if (visitors.size >= MAX_USER_KEYS) {
+      const oldest = [...visitors.entries()].sort((a, b) => a[1].usedAt - b[1].usedAt)[0];
+      if (oldest) visitors.delete(oldest[0]);
+    }
+    ctx = newCtx(key);
+    visitors.set(id, ctx);
+  }
+  ctx.usedAt = now;
+  return ctx;
+}
 
 const Webcam = z.object({
   webcamId: z.number().int().positive().max(99_999_999_999),
@@ -57,17 +96,30 @@ const Webcam = z.object({
 });
 const Page = z.object({ webcams: z.array(z.unknown()).max(100) });
 
-/** A picture address on Windy's image host, in the shape Windy uses, with nothing added. */
-export function validWindyImage(v: string): string | undefined {
+/**
+ * A picture address on Windy's image hosts, in the shape Windy uses, with
+ * nothing added. Windy now serves pictures from imgproxy.windy.com
+ * (/_/<size>/plain/<current|daylight>/<id>/original.jpg?v=<n>); the older
+ * images-webcams.windy.com shape, with its expiring token, is still accepted.
+ * When the webcam id is known, the address must be for that webcam.
+ */
+export function validWindyImage(v: string, id?: number): string | undefined {
   let url: URL;
   try {
     url = new URL(v);
   } catch {
     return undefined;
   }
-  if (url.search && !/^\?[A-Za-z0-9=&._~%-]{1,1000}$/.test(url.search)) return undefined;
   const bare = `${url.origin}${url.pathname}`;
+  const proxied = checkUrl(bare, 'imgproxy.windy.com', /^\/_\/(icon|thumbnail|preview)\/plain\/(current|daylight)\/[0-9]{6,12}\/original\.jpg$/);
+  if (proxied) {
+    if (url.search && !/^\?v=[0-9]{1,6}$/.test(url.search)) return undefined;
+    if (id !== undefined && !url.pathname.includes(`/${id}/`)) return undefined;
+    return `${proxied}${url.search}`;
+  }
+  if (url.search && !/^\?[A-Za-z0-9=&._~%-]{1,1000}$/.test(url.search)) return undefined;
   const ok = checkUrl(bare, 'images-webcams.windy.com', /^\/[0-9]{1,4}\/[0-9]{6,12}\/(current|daylight)\/(icon|thumbnail|preview|full)\/[0-9]{6,12}\.jpg$/);
+  if (ok && id !== undefined && !url.pathname.endsWith(`/${id}.jpg`)) return undefined;
   return ok ? `${ok}${url.search}` : undefined;
 }
 
@@ -83,11 +135,11 @@ export function validWindyPage(v: string, id: number): string | undefined {
 }
 
 /** Largest picture the free key allows, but never more than "preview". */
-function pickImage(current: Record<string, string> | undefined): string | undefined {
+function pickImage(current: Record<string, string> | undefined, id: number): string | undefined {
   for (const size of ['preview', 'thumbnail', 'icon']) {
     const u = current?.[size];
     if (u) {
-      const ok = validWindyImage(u);
+      const ok = validWindyImage(u, id);
       if (ok) return ok;
     }
   }
@@ -97,6 +149,11 @@ function pickImage(current: Record<string, string> | undefined): string | undefi
 export interface WindyRecord extends CameraRecord {
   imageUrl: string;
   expiresAt: number;
+}
+/** A record and the key context that found it, for renewing its picture. */
+interface Held {
+  rec: WindyRecord;
+  ctx: Ctx;
 }
 
 export function parseWindy(raw: unknown, now = Date.now()): { items: WindyRecord[]; rejected: number } {
@@ -115,7 +172,7 @@ export function parseWindy(raw: unknown, now = Date.now()): { items: WindyRecord
     const updated = Date.parse(c.lastUpdatedOn ?? '');
     // A webcam that has not sent a picture for a day is not showing what is there now.
     if (Number.isFinite(updated) && now - updated > 24 * 3600_000) continue;
-    const imageUrl = pickImage(c.images?.current);
+    const imageUrl = pickImage(c.images?.current, c.webcamId);
     const lat = c.location?.latitude;
     const lon = c.location?.longitude;
     const name = cleanText(c.title, 100);
@@ -143,39 +200,39 @@ export function parseWindy(raw: unknown, now = Date.now()): { items: WindyRecord
 
 // --- budget, cells and records ---------------------------------------------------
 
-let spent: number[] = [];
-function spend(now = Date.now()): void {
-  spent = spent.filter((t) => now - t < 3600_000);
-  if (spent.length >= HOURLY_BUDGET) throw new UpstreamError('webcam request budget used up for this hour', 'blocked');
-  spent.push(now);
+function spend(ctx: Ctx, now = Date.now()): void {
+  ctx.spent = ctx.spent.filter((t) => now - t < 3600_000);
+  if (ctx.spent.length >= HOURLY_BUDGET) throw new UpstreamError('webcam request budget used up for this hour', 'blocked');
+  ctx.spent.push(now);
 }
 
-async function ask(url: string): Promise<unknown> {
-  if (!key) throw new UpstreamError('no Windy key configured', 'blocked');
-  spend();
-  return fetchJson(url, { maxBytes: 512 * 1024, timeoutMs: 15_000, headers: { 'x-windy-api-key': key } });
+async function ask(ctx: Ctx, url: string): Promise<unknown> {
+  spend(ctx);
+  return fetchJson(url, { maxBytes: 512 * 1024, timeoutMs: 15_000, headers: { 'x-windy-api-key': ctx.key } });
 }
 
-const cells = new Map<string, { at: number; ids: string[] }>();
-const records = new Map<string, WindyRecord>();
-const pending = new Map<string, Promise<string[]>>();
+// Webcam records are kept by id so their pictures can be served by id. The
+// pictures are public; which webcams a key found (its cells) stay with that key.
+const records = new Map<string, Held>();
 
 export function windyRecord(id: string): WindyRecord | undefined {
-  return records.get(id);
+  return records.get(id)?.rec;
 }
 
 /** A fresh picture address for a webcam whose last one has expired. */
 export async function renewWindyImage(id: string): Promise<string | undefined> {
-  const rec = records.get(id);
-  if (!rec) return undefined;
-  if (Date.now() < rec.expiresAt) return rec.imageUrl;
+  const held = records.get(id);
+  if (!held) return undefined;
+  const { rec, ctx } = held;
+  // imgproxy addresses do not expire; only the older token addresses need renewing.
+  if (Date.now() < rec.expiresAt || rec.imageUrl.startsWith('https://imgproxy.windy.com/')) return rec.imageUrl;
   const n = id.slice(3);
   if (!/^[0-9]{6,12}$/.test(n)) return undefined;
-  const raw = (await ask(`${API}/${n}?include=images,location,urls&lang=en`)) as unknown;
+  const raw = (await ask(ctx, `${API}/${n}?include=images,location,urls&lang=en`)) as unknown;
   const { items } = parseWindy({ webcams: [raw] });
   const fresh = items.find((x) => x.id === id);
   if (!fresh) return undefined;
-  records.set(id, fresh);
+  records.set(id, { rec: fresh, ctx });
   return fresh.imageUrl;
 }
 
@@ -183,7 +240,8 @@ function cellKey(lat: number, lon: number): string {
   return `${Math.floor(lat / CELL) * CELL},${Math.floor(lon / CELL) * CELL}`;
 }
 
-async function loadCell(k: string): Promise<string[]> {
+async function loadCell(ctx: Ctx, k: string): Promise<string[]> {
+  const { cells, pending } = ctx;
   const have = cells.get(k);
   if (have && Date.now() - have.at < CELL_TTL) return have.ids;
   const running = pending.get(k);
@@ -194,14 +252,16 @@ async function loadCell(k: string): Promise<string[]> {
   const job = (async () => {
     // Windy's box order: north, east, south, west.
     const url = `${API}?bbox=${n},${e},${s},${w}&limit=50&sortKey=popularity&sortDirection=desc&include=images,location,urls&lang=en`;
-    const { items } = parseWindy(await ask(url));
-    for (const r of items) records.set(r.id, r);
+    const { items } = parseWindy(await ask(ctx, url));
+    for (const r of items) records.set(r.id, { rec: r, ctx });
     const ids = items.map((r) => r.id);
     cells.set(k, { at: Date.now(), ids });
     if (cells.size > MAX_CACHED_CELLS) {
       const oldest = [...cells.entries()].sort((a, b) => a[1].at - b[1].at).slice(0, 100);
       for (const [old] of oldest) cells.delete(old);
-      const keep = new Set([...cells.values()].flatMap((c) => c.ids));
+    }
+    if (records.size > 40_000) {
+      const keep = new Set([operator, ...visitors.values()].flatMap((c) => (c ? [...c.cells.values()].flatMap((x) => x.ids) : [])));
       for (const id of records.keys()) if (!keep.has(id)) records.delete(id);
     }
     return ids;
@@ -229,17 +289,23 @@ export function windyCells(west: number, south: number, east: number, north: num
 
 const toCamera = ({ imageUrl: _i, expiresAt: _e, streamUrl: _s, maxAge: _m, ...c }: WindyRecord): Camera => c;
 
-export async function webcamsInBox(west: number, south: number, east: number, north: number): Promise<{ items: Camera[]; partial: boolean }> {
+/**
+ * Webcams in a box, with the visitor's own key when they send one, otherwise
+ * the operator's. Throws when there is neither.
+ */
+export async function webcamsInBox(west: number, south: number, east: number, north: number, visitorKey?: string): Promise<{ items: Camera[]; partial: boolean }> {
+  const ctx = visitorKey && WINDY_KEY.test(visitorKey) ? visitorCtx(visitorKey) : operator;
+  if (!ctx) throw new UpstreamError('no Windy key', 'blocked');
   const all = windyCells(west, south, east, north);
   const wanted = all.slice(0, MAX_CELLS);
-  const results = await Promise.allSettled(wanted.map(loadCell));
+  const results = await Promise.allSettled(wanted.map((k) => loadCell(ctx, k)));
   const failed = results.filter((r) => r.status === 'rejected');
   if (failed.length === wanted.length && wanted.length > 0) throw (failed[0] as PromiseRejectedResult).reason;
   const out = new Map<string, Camera>();
   for (const r of results) {
     if (r.status !== 'fulfilled') continue;
     for (const id of r.value) {
-      const rec = records.get(id);
+      const rec = records.get(id)?.rec;
       if (rec && rec.lat >= south && rec.lat <= north && rec.lon >= west && rec.lon <= east) out.set(id, toCamera(rec));
     }
   }
@@ -248,8 +314,7 @@ export async function webcamsInBox(west: number, south: number, east: number, no
 
 /** Test hook. */
 export function _resetWindy(): void {
-  cells.clear();
   records.clear();
-  pending.clear();
-  spent = [];
+  visitors.clear();
+  if (operator) operator = newCtx(operator.key);
 }

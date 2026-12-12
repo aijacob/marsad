@@ -174,9 +174,15 @@ Public cameras are shown exactly as their publishers share them, as stills or li
 
 On the camera wall each still is fetched no more than every 30 seconds, and at most two tiles play live video at once, so a full wall of 16 stays inside the server's default limit of 90 pictures a minute per visitor. Nothing is fetched while the tab is hidden.
 
+### Your own API keys
+
+Anyone using Marsad can add their own free keys under **Settings, Your API keys**: Windy Webcams, Ontario 511, 511 Alberta, Alaska 511, Idaho 511 and QLDTraffic. Each key is kept in the encrypted store in that person's browser (it goes into their encrypted backups too), shown only masked once saved, and sent only with that person's own requests, in a request header. The server uses it for that request and keeps nothing: it is never written to disk or logged, and the webcams and cameras it unlocks are cached under that key alone, so nobody else ever sees them through it or spends its quota. Settings links to where each key comes from.
+
+A key in the server's `.env` is different: it serves every visitor of the server. To keep your key to yourself, add it in Settings instead and leave the server's unset.
+
 ### More cameras with free keys
 
-Five more networks need a key that only you can ask for, in your own name, so they stay off until you add one to `.env`:
+Five more networks need a key that only you can ask for, in your own name. Add it in Settings for yourself, or to `.env` to share it with everyone who uses your server:
 
 | Setting | Cameras | How to get the key |
 |---|---|---|
@@ -196,11 +202,11 @@ About 50 of Maryland's cameras send full Baseline H.264, which browsers do not d
 - **Québec 511** publishes its camera list as open data (CC BY 4.0), but its picture site blocks servers like Marsad's.
 - **New South Wales** publishes its camera list as open data, but its picture host only serves browsers on its own site.
 - **Taiwan and South Korea** publish road cameras as open data with free keys, but their streams are MJPEG or short-lived signed links on networks that could not be reached to test them; Japan's road cameras are not offered for reuse. **India** publishes camera counts and locations, not pictures, and no open camera feed turned up for Thailand, Malaysia, the Philippines or Indonesia.
-- For these places, and the Middle East below, the Windy webcams layer (`WINDY_WEBCAMS_KEY`) fills in with cameras their owners share.
+- For these places the Windy webcams layer (add a Windy key in Settings) fills in with cameras their owners share. In December 2026 Windy had about 1,490 webcams in Japan, 700 in Vietnam, 600 in Indonesia, 200 in China, 170 in South Korea, 100 each in Malaysia and Thailand, and 90 in Taiwan, but only a few in India.
 
 ### Why there are few public cameras in the Middle East
 
-Marsad shows cameras whose owners publish them for reuse: transport agencies' open data, or networks whose terms allow it. In December 2026 no government in the Gulf, the Levant, Türkiye or Egypt published its road cameras that way. Dubai's RTA and Abu Dhabi's Integrated Transport Centre run large networks but do not open them; ZATCA shows Saudi land-port cameras only inside its own website; Istanbul's municipality shows sightseeing cameras without publishing a feed; Cyprus publishes its CCTV locations as open data but not the pictures. So for the region Marsad uses the Windy Webcams API (set `WINDY_WEBCAMS_KEY`), where webcam owners in the UAE, Oman, Qatar, Saudi Arabia, Israel, Jordan, Lebanon, Türkiye, Egypt and Cyprus share their cameras.
+Marsad shows cameras whose owners publish them for reuse: transport agencies' open data, or networks whose terms allow it. In December 2026 no government in the Gulf, the Levant, Türkiye or Egypt published its road cameras that way. Dubai's RTA and Abu Dhabi's Integrated Transport Centre run large networks but do not open them; ZATCA shows Saudi land-port cameras only inside its own website; Istanbul's municipality shows sightseeing cameras without publishing a feed; Cyprus publishes its CCTV locations as open data but not the pictures. Windy's webcams (add a Windy key in Settings) help a little: in December 2026 Windy had about 74 webcams in Türkiye, 23 in Israel, 12 in Cyprus and a handful in Egypt, Qatar and Lebanon, but none in the UAE, Saudi Arabia, Oman, Kuwait, Bahrain or Jordan.
 
 From space, the region is well covered: the Live satellite layer includes EUMETSAT's Meteosat over the Indian Ocean at 45.5°E, and the satellites layer tracks the region's own satellites, from KhalifaSat, MBZ-SAT, Thuraya and Al Yah (UAE) to Arabsat and SaudiSat, Es'hail (Qatar), Türksat and İMECE, Nilesat and EgyptSat, and AMOS. Military reconnaissance satellites are left out.
 
@@ -272,7 +278,7 @@ Marsad only uses sources that publish for reuse, and shows the credit each one a
 - **Ontario 511, 511 Alberta, Alaska 511 and Idaho 511** are used through each service's developer API with the operator's own free key, within their limit of ten calls a minute (Marsad asks once every six hours). The camera pictures themselves are public. Each service's credit appears on its cameras.
 - **QLDTraffic** (Queensland Department of Transport and Main Roads) is CC BY 4.0 AU and needs the operator's own key. Every Queensland camera shows the citation TMR asks for.
 - **Seattle DOT** cameras are published under the City of Seattle's open data policy, which puts its data on an open licence and asks for the source to be named; the credit appears on every Seattle camera. Washington State's cameras in Seattle come from WSDOT, so they are not shown twice.
-- **Windy.com webcams** (optional, with `WINDY_WEBCAMS_KEY`) are shared on Windy by their owners and shown under the Windy Webcams API terms: "Webcams provided by windy.com" with an "add a webcam" link on every webcam, each picture linking to the webcam's page on windy.com, pictures never enlarged. Free keys give small pictures whose addresses expire after ten minutes, so Marsad asks for them by map area as you zoom in, renews them by id, and stays under 600 requests an hour.
+- **Windy.com webcams** (with a Windy key, in Settings or `WINDY_WEBCAMS_KEY`) are shared on Windy by their owners and shown under the Windy Webcams API terms: "Webcams provided by windy.com" with an "add a webcam" link on every webcam, each picture linking to the webcam's page on windy.com, pictures never enlarged beyond Windy's preview size. Marsad asks for them by map area as you zoom in and stays under 600 requests an hour for each key.
 - **Via Lietuva** publishes Lithuania's road cameras on eismoinfo.lt, the national traffic information service; its credit appears on every Lithuanian camera.
 - **Vegagerðin** (Iceland) publishes its road cameras on its open data service; its credit appears on every Icelandic camera.
 - **City of Toronto** traffic cameras are under the Open Government Licence – Toronto, whose credit appears on every Toronto camera.
@@ -308,9 +314,9 @@ All settings are environment variables; see [.env.example](.env.example).
 | `PUSH_VAPID_PUBLIC_KEY`, `PUSH_VAPID_PRIVATE_KEY`, `PUSH_CONTACT` | unset | Turn on push alerts (all three together) |
 | `PUSH_STORE_FILE` | `data/push-subscriptions.bin` | Where the encrypted subscriber list lives |
 | `PUSH_MAX_SUBSCRIPTIONS` | `10000` | Cap on subscribers |
-| `WINDY_WEBCAMS_KEY` | unset | Webcams worldwide, including the Middle East, from the Windy Webcams API (free key from api.windy.com/keys) |
-| `ONTARIO511_KEY`, `ALBERTA511_KEY`, `ALASKA511_KEY`, `IDAHO511_KEY` | unset | Road cameras from those 511 services (free developer key from each; see above) |
-| `QLDTRAFFIC_KEY` | unset | Queensland road cameras from QLDTraffic (key from TMR; see above) |
+| `WINDY_WEBCAMS_KEY` | unset | Webcams worldwide from the Windy Webcams API, for every visitor (free key from api.windy.com/keys). Leave unset to have each person add their own in Settings |
+| `ONTARIO511_KEY`, `ALBERTA511_KEY`, `ALASKA511_KEY`, `IDAHO511_KEY` | unset | Road cameras from those 511 services, for every visitor (free developer key from each; see above) |
+| `QLDTRAFFIC_KEY` | unset | Queensland road cameras from QLDTraffic, for every visitor (key from TMR; see above) |
 | `FFMPEG_PATH` | unset | Absolute path to an ffmpeg with libx264, to re-encode live video browsers cannot decode (some Maryland cameras) |
 | `MARSAD_SECRET` | unset | Extra secret mixed into every server key (32+ characters). Recommended |
 | `SERVER_KEY_FILE` | `data/server.key` | Random key the server makes for the audit log when `MARSAD_SECRET` is unset |

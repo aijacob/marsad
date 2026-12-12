@@ -24,7 +24,7 @@
   <a href="#run-it">Run it</a> ·
   <a href="#what-it-shows">What it shows</a> ·
   <a href="#security">Security</a> ·
-  <a href="#public-cameras-and-privacy">Privacy</a> ·
+  <a href="#public-cameras">Cameras</a> ·
   <a href="#configuration">Configuration</a>
 </p>
 
@@ -42,16 +42,15 @@
     <td width="50%"><img src="docs/screenshots/03-cameras-new-york.webp" alt="Public traffic cameras across Manhattan"><br><sub><b>14,500 public cameras.</b> Open feeds from transport agencies in 14 countries and states, with live video in California and Delaware.</sub></td>
   </tr>
   <tr>
-    <td width="50%"><img src="docs/screenshots/05-privacy-blur.webp" alt="A London camera with people and number plates blurred"><br><sub><b>Privacy built in.</b> People and number plates are blurred on every public camera, in the browser, before anything is shown.</sub></td>
     <td width="50%"><img src="docs/screenshots/04-camera-card.webp" alt="A Spanish DGT traffic camera with its source credited"><br><sub><b>Every source credited.</b> Each camera and report says who published it, under which licence, with a link to the original.</sub></td>
-  </tr>
-  <tr>
     <td width="50%"><img src="docs/screenshots/06-assistant.webp" alt="The assistant answering a question about today's biggest earthquake"><br><sub><b>An assistant you can talk to.</b> Ask in English or Arabic, by keyboard or voice: briefings, places, layers, the biggest quake today.</sub></td>
-    <td width="50%"><img src="docs/screenshots/09-arabic.webp" alt="The whole interface in Arabic, right to left"><br><sub><b>عربي بالكامل.</b> The interface, the assistant and the map's place names, laid out right to left.</sub></td>
   </tr>
   <tr>
     <td width="50%"><img src="docs/screenshots/07-security.webp" alt="Passphrase lock settings: idle lock and erase after wrong passphrases"><br><sub><b>Locked like a vault.</b> Two ciphers, two password hashes, lockout after wrong passphrases, idle lock.</sub></td>
     <td width="50%"><img src="docs/screenshots/08-activity-log.webp" alt="The tamper-evident activity log"><br><sub><b>A log of everything.</b> Every unlock, backup, camera and alert, hash-chained so a changed entry shows.</sub></td>
+  </tr>
+  <tr>
+    <td colspan="2" align="center"><img src="docs/screenshots/09-arabic.webp" alt="The whole interface in Arabic, right to left" width="50%"><br><sub><b>عربي بالكامل.</b> The interface, the assistant and the map's place names, laid out right to left.</sub></td>
   </tr>
 </table>
 
@@ -61,7 +60,7 @@
 git clone https://github.com/aijacob/marsad.git
 cd marsad
 npm install
-npm run models       # the open models for privacy blurring and recognition (about 31 MB)
+npm run models       # the open models for object recognition (about 31 MB)
 npm run build
 npm start            # http://localhost:3000
 ```
@@ -165,13 +164,13 @@ The short version: the server stores nothing about anyone, the browser encrypts 
 
 See [SECURITY.md](SECURITY.md) for the threat model and how to report a problem.
 
-## Public cameras and privacy
+## Public cameras
 
-People and number plates are blurred on every public camera, on stills, live video and the "What is in this picture?" view, unless you switch it off in Settings. The check runs in your browser with the same open models as recognition: a person is covered head to toe and a plate with a margin, under a coarse mosaic that works in every browser. Until a picture has been checked it is shown blurred all over, and if it cannot be checked it stays that way. Close-ups of people are not shown at all. Nothing about the check is kept or sent anywhere. The models come from `npm run models` (the Docker build fetches them); a server without them shows every public camera fully blurred. Public cameras never have plates read, and people are never recognised or compared, on any camera.
+Public cameras are shown exactly as their publishers share them, as stills or live video, with the publisher and licence credited on every camera. The "What is in this picture?" view names the objects in the current picture in your browser and keeps nothing. Public cameras never have plates read, and people are never recognised or compared, on any camera.
 
 ### Why there are few public cameras in the Middle East
 
-Marsad shows cameras whose owners publish them for reuse: transport agencies' open data, or networks whose terms allow it. In December 2026 no government in the Gulf, the Levant, Türkiye or Egypt published its road cameras that way. Dubai's RTA and Abu Dhabi's Integrated Transport Centre run large networks but do not open them; ZATCA shows Saudi land-port cameras only inside its own website; Istanbul's municipality shows sightseeing cameras without publishing a feed; Cyprus publishes its CCTV locations as open data but not the pictures. Blurring makes showing a picture kinder, not permitted. So for the region Marsad uses the Windy Webcams API (set `WINDY_WEBCAMS_KEY`), where webcam owners in the UAE, Oman, Qatar, Saudi Arabia, Israel, Jordan, Lebanon, Türkiye, Egypt and Cyprus share their cameras.
+Marsad shows cameras whose owners publish them for reuse: transport agencies' open data, or networks whose terms allow it. In December 2026 no government in the Gulf, the Levant, Türkiye or Egypt published its road cameras that way. Dubai's RTA and Abu Dhabi's Integrated Transport Centre run large networks but do not open them; ZATCA shows Saudi land-port cameras only inside its own website; Istanbul's municipality shows sightseeing cameras without publishing a feed; Cyprus publishes its CCTV locations as open data but not the pictures. So for the region Marsad uses the Windy Webcams API (set `WINDY_WEBCAMS_KEY`), where webcam owners in the UAE, Oman, Qatar, Saudi Arabia, Israel, Jordan, Lebanon, Türkiye, Egypt and Cyprus share their cameras.
 
 From space, the region is well covered: the Live satellite layer includes EUMETSAT's Meteosat over the Indian Ocean at 45.5°E, and the satellites layer tracks the region's own satellites, from KhalifaSat, MBZ-SAT, Thuraya and Al Yah (UAE) to Arabsat and SaudiSat, Es'hail (Qatar), Türksat and İMECE, Nilesat and EgyptSat, and AMOS. Military reconnaissance satellites are left out.
 
@@ -306,7 +305,7 @@ Put the three lines it prints in `.env`, with your own contact address in `PUSH_
 
 ```
 npm install
-npm run models     # once: the image models for blurring and recognition
+npm run models     # once: the image models for recognition
 npm run dev        # API on :3000, app on :5173
 npm test
 npm run typecheck

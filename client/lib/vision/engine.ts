@@ -100,11 +100,6 @@ class Engine {
     return this.call<Analysis>({ type: 'analyze', cam, bitmap, ...opts }, [bitmap]);
   }
 
-  /** Boxes (0 to 1) around people and number plates, for blurring. */
-  privacy(bitmap: ImageBitmap): Promise<{ boxes: [number, number, number, number][]; plates: boolean }> {
-    return this.call({ type: 'privacy', bitmap }, [bitmap]);
-  }
-
   describe(bitmap: ImageBitmap): Promise<Described> {
     return this.call<Described>({ type: 'describe', bitmap }, [bitmap]);
   }

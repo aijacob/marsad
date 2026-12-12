@@ -318,35 +318,6 @@ async function describe(bitmap: ImageBitmap) {
   return out;
 }
 
-/**
- * Privacy for public cameras: where the people and the number plates are,
- * so the page can blur them. Nothing is described, read or kept. The
- * thresholds are low on purpose: blurring a bush is fine, missing a face is not.
- */
-async function privacy(bitmap: ImageBitmap) {
-  const W = bitmap.width;
-  const H = bitmap.height;
-  const boxes: [number, number, number, number][] = [];
-  const grow = (x: number, y: number, w: number, h: number, pad: number) => {
-    const nx = Math.max(0, x - w * pad);
-    const ny = Math.max(0, y - h * pad);
-    boxes.push([nx / W, ny / H, Math.min(W - nx, w * (1 + 2 * pad)) / W, Math.min(H - ny, h * (1 + 2 * pad)) / H]);
-  };
-  for (const d of detector!.detect(bitmap).detections) {
-    const cat = d.categories[0];
-    const b = d.boundingBox;
-    if (cat?.categoryName === 'person' && b && cat.score >= 0.2) grow(Math.max(0, b.originX), Math.max(0, b.originY), b.width, b.height, 0.12);
-  }
-  let plates = true;
-  try {
-    for (const p of await findPlates(bitmap, 0.25)) grow(p.x, p.y, p.w, p.h, 0.3);
-  } catch {
-    plates = false; // the plate model could not load: the page blurs more broadly
-  }
-  bitmap.close();
-  return { boxes: boxes.slice(0, 60), plates };
-}
-
 self.onmessage = async (ev: MessageEvent) => {
   const msg = ev.data as { type: string; id: number } & Record<string, unknown>;
   try {
@@ -358,7 +329,6 @@ self.onmessage = async (ev: MessageEvent) => {
     let result: unknown;
     if (msg.type === 'init') result = { ready: true };
     else if (msg.type === 'analyze') result = await analyze(msg as unknown as AnalyzeRequest);
-    else if (msg.type === 'privacy') result = await privacy(msg.bitmap as ImageBitmap);
     else if (msg.type === 'describe') result = await describe(msg.bitmap as ImageBitmap);
     else if (msg.type === 'thumb') result = { thumb: await jpeg(msg.bitmap as ImageBitmap, Number(msg.width) || 160) };
     else throw new Error('unknown request');

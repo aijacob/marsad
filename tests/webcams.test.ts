@@ -18,6 +18,7 @@ const cam = (id: number, lat: number, lon: number, extra: Record<string, unknown
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   _resetWindy();
   setWindyKey(undefined);
@@ -62,6 +63,8 @@ describe('Windy webcams', () => {
   });
 
   it('asks Windy once per cell with the key in a header, and serves the pictures by id', async () => {
+    // The sample webcams are stamped relative to NOW, so the clock is held there.
+    vi.useFakeTimers({ now: NOW, toFake: ['Date'] });
     setWindyKey('test-key-0123456789abcdef');
     const calls: { url: string; key?: string }[] = [];
     vi.stubGlobal('fetch', async (u: URL | string, init?: RequestInit) => {

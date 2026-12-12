@@ -3537,44 +3537,12 @@ code {
   color: var(--muted);
 }
 
-/* --- privacy blur on public cameras ------------------------------------------ */
+/* --- public camera pictures ------------------------------------------------ */
 
-.camera canvas {
-  display: block;
-  width: 100%;
-  height: auto;
-  aspect-ratio: 352 / 288;
-  object-fit: cover;
-  border-radius: 8px;
-  background: var(--surface-2);
-}
-.camera canvas[data-state='error'] {
-  visibility: hidden;
-}
-.private-stage {
-  position: relative;
-}
-.private-stage video {
-  position: absolute;
-  inset: 0;
-  opacity: 0;
-  pointer-events: none;
-}
-.private-stage canvas {
-  aspect-ratio: 16 / 9;
-  object-fit: contain;
-  background: #000;
-}
 /* Windy pictures are shown whole, never stretched or cropped. */
-.camera a img,
-.camera a canvas {
+.camera a img {
   aspect-ratio: auto;
   object-fit: contain;
-}
-.privacy-note {
-  display: block;
-  margin-top: 4px;
-  color: var(--muted);
 }
 
 /* Short windows: a smaller dial, so the reply and the ask box both stay in view. */

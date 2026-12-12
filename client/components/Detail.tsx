@@ -7,7 +7,6 @@ import { ago, altitude, coords, distance, int, SEVERITY_LABEL, speedFromKmh, spe
 import { currentLang, locale, t, tNote, tTitle } from '../lib/i18n';
 import { positionAt } from '../lib/orbits';
 import { redact } from '../lib/mycams';
-import { drawPrivate, privacyBoxes, privateDataUrl, useBlurPublic, type Box } from '../lib/vision/privacy';
 import { logEvent } from '../lib/activity';
 import { Mark } from './Mark';
 import { MyCameraFeed } from './MyCameras';
@@ -163,11 +162,8 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
 }
 
 function CameraImage({ cam }: { cam: Camera }) {
-  const blur = useBlurPublic();
   const [bust, setBust] = useState(() => Date.now());
   const [state, setState] = useState<'loading' | 'ok' | 'error'>('loading');
-  const [check, setCheck] = useState<'checking' | 'done' | 'failed'>('checking');
-  const canvas = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     setState('loading');
     setBust(Date.now());
@@ -175,41 +171,9 @@ function CameraImage({ cam }: { cam: Camera }) {
     return () => clearInterval(timer);
   }, [cam.id, cam.every]);
 
-  // With blurring on, the picture is only ever drawn through the privacy
-  // filter: all of it blurred first, then only the people and plates.
-  useEffect(() => {
-    if (!blur) return;
-    let cancelled = false;
-    const img = new Image();
-    img.src = cameraImageUrl(cam.id, bust);
-    img
-      .decode()
-      .then(async () => {
-        const c = canvas.current;
-        if (cancelled || !c) return;
-        c.width = img.naturalWidth;
-        c.height = img.naturalHeight;
-        const ctx = c.getContext('2d')!;
-        drawPrivate(ctx, img, c.width, c.height, null);
-        setState('ok');
-        const boxes = await privacyBoxes(img);
-        if (cancelled) return;
-        drawPrivate(ctx, img, c.width, c.height, boxes);
-        setCheck(boxes ? 'done' : 'failed');
-      })
-      .catch(() => !cancelled && setState('error'));
-    return () => {
-      cancelled = true;
-    };
-  }, [blur, cam.id, bust]);
-
   const every = cam.every ?? 20;
   const label = t('Latest still from the {name} camera', { name: cam.name });
-  const img = blur ? (
-    <canvas ref={canvas} role="img" aria-label={label} data-state={state} />
-  ) : (
-    <img src={cameraImageUrl(cam.id, bust)} alt={label} onLoad={() => setState('ok')} onError={() => setState('error')} data-state={state} />
-  );
+  const img = <img src={cameraImageUrl(cam.id, bust)} alt={label} onLoad={() => setState('ok')} onError={() => setState('error')} data-state={state} />;
   return (
     <figure className="camera">
       {cam.link ? (
@@ -225,21 +189,8 @@ function CameraImage({ cam }: { cam: Camera }) {
           : every >= 90
             ? t('The camera takes a new still about every {n} minutes.', { n: Math.round(every / 60) })
             : t('A new still every 20 seconds or so.')}
-        {blur && state === 'ok' && <PrivacyNote check={check} />}
       </figcaption>
     </figure>
-  );
-}
-
-function PrivacyNote({ check }: { check: 'checking' | 'done' | 'failed' }) {
-  return (
-    <span className="privacy-note">
-      {check === 'checking'
-        ? t('Checking for people and number plates…')
-        : check === 'done'
-          ? t('People and number plates are blurred.')
-          : t('This picture could not be checked for people and number plates, so all of it is blurred.')}
-    </span>
   );
 }
 
@@ -290,74 +241,25 @@ function CameraLive({ cam, onFail }: { cam: Camera; onFail(): void }) {
     };
   }, [cam.id]);
 
-  // With blurring on, the video plays hidden and is drawn through the privacy
-  // filter; people and plates are looked for again every two seconds, and
-  // until the first look the whole picture is blurred.
-  const blur = useBlurPublic();
-  const canvas = useRef<HTMLCanvasElement>(null);
-  const [check, setCheck] = useState<'checking' | 'done' | 'failed'>('checking');
-  useEffect(() => {
-    if (!blur) return;
-    const v = video.current;
-    const c = canvas.current;
-    if (!v || !c) return;
-    let boxes: Box[] | null = null;
-    let raf = 0;
-    let stopped = false;
-    let busy = false;
-    const draw = () => {
-      if (stopped) return;
-      if (v.readyState >= 2 && v.videoWidth) {
-        if (c.width !== v.videoWidth || c.height !== v.videoHeight) {
-          c.width = v.videoWidth;
-          c.height = v.videoHeight;
-        }
-        drawPrivate(c.getContext('2d')!, v, c.width, c.height, boxes);
-      }
-      raf = requestAnimationFrame(draw);
-    };
-    const look = async () => {
-      if (busy || stopped || v.readyState < 2 || !v.videoWidth) return;
-      busy = true;
-      const found = await privacyBoxes(v);
-      busy = false;
-      if (stopped) return;
-      boxes = found;
-      setCheck(found ? 'done' : 'failed');
-    };
-    raf = requestAnimationFrame(draw);
-    const timer = setInterval(look, 2_000);
-    return () => {
-      stopped = true;
-      cancelAnimationFrame(raf);
-      clearInterval(timer);
-    };
-  }, [blur, cam.id]);
-
   return (
     <figure className="camera">
-      <div className={blur ? 'private-stage' : undefined}>
-        <video
-          ref={video}
-          muted
-          autoPlay
-          playsInline
-          controls={!blur}
-          aria-hidden={blur || undefined}
-          aria-label={t('Live video from the {name} camera', { name: cam.name })}
-          onPlaying={() => setState('ok')}
-          onError={() => setState('error')}
-          data-state={state}
-        />
-        {blur && <canvas ref={canvas} role="img" aria-label={t('Live video from the {name} camera', { name: cam.name })} />}
-      </div>
+      <video
+        ref={video}
+        muted
+        autoPlay
+        playsInline
+        controls
+        aria-label={t('Live video from the {name} camera', { name: cam.name })}
+        onPlaying={() => setState('ok')}
+        onError={() => setState('error')}
+        data-state={state}
+      />
       <figcaption>
         {state === 'error' ? (
           cam.videoOnly ? t('The live video is not available right now.') : t('The live video is not available right now, showing stills instead.')
         ) : (
           <>
             <span className="live-dot" aria-hidden="true" /> {state === 'ok' ? t('Live video, about half a minute behind.') : t('Connecting to the live video…')}
-            {blur && state === 'ok' && <PrivacyNote check={check} />}
           </>
         )}
       </figcaption>
@@ -399,21 +301,7 @@ function CameraView({ cam }: { cam: Camera }) {
  * picture, with close-ups and zoom. It looks once, when asked, keeps nothing,
  * and never reads number plates: plates are only read on your own cameras.
  */
-/** Boxes in a whole picture, moved into the frame of one of its close-ups. */
-function boxesInside(boxes: Box[], [cx, cy, cw, ch]: [number, number, number, number]): Box[] {
-  const out: Box[] = [];
-  for (const [x, y, w, h] of boxes) {
-    const x0 = Math.max(x, cx);
-    const y0 = Math.max(y, cy);
-    const x1 = Math.min(x + w, cx + cw);
-    const y1 = Math.min(y + h, cy + ch);
-    if (x1 > x0 && y1 > y0) out.push([(x0 - cx) / cw, (y0 - cy) / ch, (x1 - x0) / cw, (y1 - y0) / ch]);
-  }
-  return out;
-}
-
 function PublicLook({ cam, live }: { cam: Camera; live: boolean }) {
-  const blur = useBlurPublic();
   const [state, setState] = useState<'idle' | 'busy' | 'done' | 'error'>('idle');
   const [result, setResult] = useState<{ frame: string; items: ZoomItem[]; summary: string } | null>(null);
   const [focus, setFocus] = useState<number | null>(null);
@@ -434,8 +322,6 @@ function PublicLook({ cam, live }: { cam: Camera; live: boolean }) {
         if (!res.ok) throw new Error(t('This camera is not sending pictures right now.'));
         bitmap = await createImageBitmap(await res.blob());
       }
-      // Privacy first: where the people and plates are, on a copy of the picture.
-      const boxes = blur ? await privacyBoxes(bitmap) : null;
       const r = await engine.analyze(`pub:${cam.id}`, bitmap, { minScore: 0.35, quietFor: 0, force: true, plates: false });
       if (r.skipped) return;
       logEvent('look.public', `${cam.name} · ${r.objects.length}`);
@@ -444,15 +330,10 @@ function PublicLook({ cam, live }: { cam: Camera; live: boolean }) {
       const summary = [...counts.entries()].sort((a, b) => b[1] - a[1]).map(([l, n]) => `${n} × ${labelName(l, lang)}`).join(lang === 'ar' ? '، ' : ', ');
       const items: ZoomItem[] = [];
       for (const o of r.objects) {
-        let crop = o.crop || undefined;
-        if (blur && crop) {
-          // A close-up of a person is not shown at all; any other close-up has
-          // the people and plates inside it blurred.
-          crop = o.label === 'person' ? undefined : await privateDataUrl(crop, boxes && o.cropBox ? boxesInside(boxes, o.cropBox) : null);
-        }
+        const crop = o.crop || undefined;
         items.push({ box: o.box, label: labelName(o.label, lang), crop, cropBox: crop ? o.cropBox : undefined, tone: o.label === 'person' ? 'person' : undefined });
       }
-      setResult({ frame: blur ? await privateDataUrl(r.thumb, boxes) : r.thumb, items, summary });
+      setResult({ frame: r.thumb, items, summary });
       setState('done');
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -475,8 +356,7 @@ function PublicLook({ cam, live }: { cam: Camera; live: boolean }) {
               <CropStrip items={result.items} focus={focus} onFocus={setFocus} />
             </>
           )}
-          <p className="fine tight">{t('Recognised in your browser. Nothing is kept, and number plates are never read on public cameras.')}
-            {blur && ` ${t('People and number plates are blurred.')}`}</p>
+          <p className="fine tight">{t('Recognised in your browser. Nothing is kept, and number plates are never read on public cameras.')}</p>
         </>
       )}
     </div>

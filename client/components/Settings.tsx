@@ -400,12 +400,6 @@ export function SettingsPanel(p: Props) {
             <div className="toggles">
               <Toggle label={t('Green, low-impact alerts')} note={t('GDACS alerts with little expected effect on people')} on={s.minorAlerts} onChange={(v) => set('minorAlerts', v)} />
               <Toggle label={t('Starlink sample')} note={t('Up to 100 Starlink satellites as small dots')} on={s.starlink} onChange={(v) => set('starlink', v)} />
-              <Toggle
-                label={t('Blur people and number plates on public cameras')}
-                note={t('Checked in this browser on every picture and on live video; until a picture is checked, all of it is blurred')}
-                on={s.blurPublic}
-                onChange={(v) => set('blurPublic', v)}
-              />
             </div>
           </section>
 

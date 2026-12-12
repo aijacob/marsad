@@ -3,7 +3,6 @@ import { AudioLines, Bell, LocateFixed, Minus, Plus, Search, Settings2 } from 'l
 import type { Aircraft, Camera, GeoEvent, NewsItem, Satellite, Severity, Ship, SourceHealth, SourceId } from '../shared/types';
 import { api } from './lib/api';
 import { logEvent } from './lib/activity';
-import { setBlurPublic } from './lib/vision/privacy';
 import { isRtl, resolveLang, setLang, t, tn, tTitle } from './lib/i18n';
 import { ago, clock, configureFormat, int, kpLabel } from './lib/format';
 import { GEO_SATS } from '../shared/geo';
@@ -132,7 +131,6 @@ export function App({ saved, canSave }: { saved: Saved; canSave: boolean }) {
     vault.setAutoLock(settings.autoLock);
   }, [settings.autoLock]);
   // Blur people and plates on public cameras (on unless switched off).
-  useEffect(() => setBlurPublic(settings.blurPublic), [settings.blurPublic]);
   useEffect(() => {
     const touch = () => vault.touch();
     const opts = { passive: true, capture: true } as const;

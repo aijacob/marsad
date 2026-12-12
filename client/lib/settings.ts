@@ -46,8 +46,6 @@ export interface Settings {
   ships: 'all' | 'moving';
   /** lock after this many idle minutes (passphrase only); 0 = never */
   autoLock: 0 | 5 | 15 | 60;
-  /** blur people and number plates on public cameras */
-  blurPublic: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -86,7 +84,6 @@ export const DEFAULT_SETTINGS: Settings = {
   pushLevel: 'off',
   ships: 'all',
   autoLock: 15,
-  blurPublic: true,
 };
 
 const CHOICES: { [K in keyof Settings]?: readonly Settings[K][] } = {
